@@ -1,0 +1,37 @@
+:root {
+  /* Accent / brand color */
+  --rtw-accent: #602329;
+  --rtw-accent-hover: #4e1c21;
+  --rtw-accent-foreground: #ffffff;
+  --rtw-accent-tint: rgba(96, 35, 41, 0.12);
+  --rtw-accent-tint-strong: rgba(96, 35, 41, 0.16);
+  --rtw-accent-ring: rgba(96, 35, 41, 0.3);
+  --rtw-accent-ring-subtle: rgba(96, 35, 41, 0.25);
+
+  /* Surfaces */
+  --rtw-bg: #f3eee9;
+  --rtw-surface: #fffdfb;
+  --rtw-surface-muted: #faf7f4;
+  --rtw-surface-subtle: #f4efe9;
+  --rtw-surface-hover: #ebe4dd;
+  --rtw-surface-drop: #f7ecea;
+
+  /* Borders */
+  --rtw-border: #e7dfd8;
+  --rtw-border-strong: #dfd6ce;
+  --rtw-border-muted: #efe9e3;
+  --rtw-border-dashed: #d8cec7;
+
+  /* Text */
+  --rtw-text: #352c29;
+  --rtw-text-strong: #2d2522;
+  --rtw-text-muted: #665b56;
+  --rtw-text-subtle: #71655f;
+  --rtw-text-faint: #8b7a72;
+
+  /* Shadows & Radii */
+  --rtw-shadow-panel: 0 1px 3px rgba(54, 34, 27, 0.07);
+  --rtw-shadow-dialog: 0 24px 60px rgba(35, 28, 25, 0.2);
+  --rtw-radius-panel: 0.75rem;
+  --rtw-radius-dialog: 0.75rem;
+}
