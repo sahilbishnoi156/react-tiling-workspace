@@ -1,8 +1,11 @@
 export {
+  equalizeSplitAtPath,
   getPanelIds,
+  isNodeFolded,
   layoutTemplateSignature,
   layoutTreeSignature,
   MAX_WORKSPACE_SPLIT_DEPTH,
+  normalizeLayoutTree,
   validateLayoutTree,
 } from "./layout";
 export { DEFAULT_WORKSPACE_SHORTCUTS } from "./shortcuts";

@@ -12,7 +12,7 @@ function SvgIcon({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2}
+      strokeWidth={1.85}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -82,6 +82,77 @@ export function ChevronRightIcon(props: IconProps) {
   );
 }
 
+export function GripVerticalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <circle cx="9" cy="6" r="1" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="18" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="6" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="18" r="1" fill="currentColor" stroke="none" />
+    </SvgIcon>
+  );
+}
+
+export function FoldHorizontalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 3v18" />
+      <path d="m8 8-4 4 4 4" />
+      <path d="m16 8 4 4-4 4" />
+    </SvgIcon>
+  );
+}
+
+export function PanelFoldHorizontalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M2 12h6" />
+      <path d="M22 12h-6" />
+      <path d="M12 3v18" />
+      <path d="m5 9 3 3-3 3" />
+      <path d="m19 9-3 3 3 3" />
+    </SvgIcon>
+  );
+}
+
+export function PanelFoldVerticalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 2v6" />
+      <path d="M12 22v-6" />
+      <path d="M3 12h18" />
+      <path d="m9 5 3 3 3-3" />
+      <path d="m9 19 3-3 3 3" />
+    </SvgIcon>
+  );
+}
+
+export function PanelUnfoldHorizontalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M12 3v18" />
+      <path d="M8 12H2" />
+      <path d="M16 12h6" />
+      <path d="m5 9-3 3 3 3" />
+      <path d="m19 9 3 3-3 3" />
+    </SvgIcon>
+  );
+}
+
+export function PanelUnfoldVerticalIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <path d="M3 12h18" />
+      <path d="M12 8V2" />
+      <path d="M12 16v6" />
+      <path d="m9 5 3-3 3 3" />
+      <path d="m9 19 3 3 3-3" />
+    </SvgIcon>
+  );
+}
+
 export function MaximizeIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>
@@ -104,10 +175,20 @@ export function MinimizeIcon(props: IconProps) {
   );
 }
 
+export function DockIcon(props: IconProps) {
+  return (
+    <SvgIcon {...props}>
+      <rect width="18" height="18" x="3" y="3" rx="2.5" />
+      <path d="M3 8h18" />
+      <path d="m9 15 3-3 3 3" />
+    </SvgIcon>
+  );
+}
+
 export function LayoutIcon(props: IconProps) {
   return (
     <SvgIcon {...props}>
-      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <rect width="18" height="18" x="3" y="3" rx="2.5" />
       <path d="M3 9h18" />
       <path d="M9 21V9" />
     </SvgIcon>

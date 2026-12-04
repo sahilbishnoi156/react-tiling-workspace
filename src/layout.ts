@@ -1,9 +1,18 @@
 import type {
+  FoldState,
   WorkspaceLayoutNode,
   WorkspaceLayoutTemplate,
 } from "./types";
 
 export const MAX_WORKSPACE_SPLIT_DEPTH = 4;
+
+export const HORIZONTAL_FOLD_SNAP_PX = 96;
+export const VERTICAL_FOLD_SNAP_PX = 76;
+export const HORIZONTAL_UNFOLD_THRESHOLD_PX = 128;
+export const VERTICAL_UNFOLD_THRESHOLD_PX = 104;
+export const HORIZONTAL_MIN_OPEN_PX = 120;
+export const VERTICAL_MIN_OPEN_PX = 92;
+export const FOLD_APPROACH_MARGIN_PX = 38;
 
 export function getPanelIds<Id extends string>(
   tree: WorkspaceLayoutNode<Id> | null | undefined,
@@ -13,12 +22,80 @@ export function getPanelIds<Id extends string>(
   return tree.children.flatMap((child) => getPanelIds(child));
 }
 
+export function isNodeFolded<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+  folds: Partial<Record<Id, FoldState>>,
+): boolean {
+  if (node.type === "panel") {
+    return (folds[node.id] ?? "open") === "folded";
+  }
+  return node.children.length > 0 && node.children.every((child) => isNodeFolded(child, folds));
+}
+
+export function setNodeFoldState<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+  folds: Partial<Record<Id, FoldState>>,
+  state: FoldState,
+): Partial<Record<Id, FoldState>> {
+  const ids = getPanelIds(node);
+  if (ids.length === 0) return folds;
+  let changed = false;
+  for (const id of ids) {
+    if ((folds[id] ?? "open") !== state) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return folds;
+  const next: Partial<Record<Id, FoldState>> = { ...folds };
+  for (const id of ids) {
+    next[id] = state;
+  }
+  return next;
+}
+
+export function normalizeLayoutTree<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+): WorkspaceLayoutNode<Id> {
+  if (node.type === "panel") return node;
+
+  const rawSizes = node.children.map((_, index) => node.sizes?.[index] ?? 1);
+  const nextChildren: WorkspaceLayoutNode<Id>[] = [];
+  const nextSizes: number[] = [];
+  let hasExplicitSizes = Boolean(node.sizes);
+
+  for (let i = 0; i < node.children.length; i += 1) {
+    const normalizedChild = normalizeLayoutTree(node.children[i]);
+    const weight = rawSizes[i];
+
+    if (normalizedChild.type === "split" && normalizedChild.direction === node.direction) {
+      const childSizes = normalizedChild.children.map(
+        (_, childIdx) => normalizedChild.sizes?.[childIdx] ?? 1,
+      );
+      const childTotal = childSizes.reduce((acc, value) => acc + value, 0) || 1;
+      for (let j = 0; j < normalizedChild.children.length; j += 1) {
+        nextChildren.push(normalizedChild.children[j]);
+        nextSizes.push(weight * (childSizes[j] / childTotal));
+      }
+      if (normalizedChild.sizes) hasExplicitSizes = true;
+    } else {
+      nextChildren.push(normalizedChild);
+      nextSizes.push(weight);
+    }
+  }
+
+  if (nextChildren.length === 1) return nextChildren[0];
+  return hasExplicitSizes
+    ? { type: "split", direction: node.direction, children: nextChildren, sizes: nextSizes }
+    : { type: "split", direction: node.direction, children: nextChildren };
+}
+
 export function validateLayoutTree<Id extends string>(
   value: unknown,
   knownIds: ReadonlySet<Id>,
 ): value is WorkspaceLayoutNode<Id> {
   const seen = new Set<Id>();
-  function visit(node: unknown, splitDepth: number): boolean {
+  function visit(node: unknown, splitDepthCount: number): boolean {
     if (!node || typeof node !== "object") return false;
     const candidate = node as Record<string, unknown>;
     if (candidate.type === "panel") {
@@ -33,7 +110,7 @@ export function validateLayoutTree<Id extends string>(
       (candidate.direction !== "horizontal" && candidate.direction !== "vertical") ||
       !Array.isArray(candidate.children) ||
       candidate.children.length < 2 ||
-      splitDepth >= MAX_WORKSPACE_SPLIT_DEPTH
+      splitDepthCount >= MAX_WORKSPACE_SPLIT_DEPTH
     ) {
       return false;
     }
@@ -41,11 +118,13 @@ export function validateLayoutTree<Id extends string>(
       candidate.sizes !== undefined &&
       (!Array.isArray(candidate.sizes) ||
         candidate.sizes.length !== candidate.children.length ||
-        candidate.sizes.some((size) => typeof size !== "number" || !Number.isFinite(size) || size <= 0))
+        candidate.sizes.some(
+          (size) => typeof size !== "number" || !Number.isFinite(size) || size <= 0,
+        ))
     ) {
       return false;
     }
-    return candidate.children.every((child) => visit(child, splitDepth + 1));
+    return candidate.children.every((child) => visit(child, splitDepthCount + 1));
   }
   return visit(value, 0);
 }
@@ -73,7 +152,7 @@ export function instantiateLayoutTemplate<Id extends string>(
     .filter((child): child is WorkspaceLayoutNode<Id> => child !== null);
   if (children.length === 0) return null;
   if (children.length === 1) return children[0];
-  return { type: "split", direction: template.direction, children };
+  return normalizeLayoutTree({ type: "split", direction: template.direction, children });
 }
 
 export function layoutTemplateSignature(template: WorkspaceLayoutTemplate): string {
@@ -102,7 +181,7 @@ export function removePanel<Id extends string>(
     .filter((child): child is WorkspaceLayoutNode<Id> => child !== null);
   if (children.length === 0) return null;
   if (children.length === 1) return children[0];
-  return { ...node, children, sizes: undefined };
+  return normalizeLayoutTree({ ...node, children, sizes: undefined });
 }
 
 export function insertAtPanel<Id extends string>(
@@ -113,11 +192,11 @@ export function insertAtPanel<Id extends string>(
   if (node.type === "panel") {
     return node.id === targetId ? inserted : node;
   }
-  return {
+  return normalizeLayoutTree({
     ...node,
     children: node.children.map((child) => insertAtPanel(child, targetId, inserted)),
     sizes: undefined,
-  };
+  });
 }
 
 export function insertBesidePanel<Id extends string>(
@@ -138,13 +217,13 @@ export function insertBesidePanel<Id extends string>(
       children,
     };
   }
-  return {
+  return normalizeLayoutTree({
     ...node,
     children: node.children.map((child) =>
       insertBesidePanel(child, targetId, sourceId, position),
     ),
     sizes: undefined,
-  };
+  });
 }
 
 export function getSplitAtPath<Id extends string>(
@@ -172,8 +251,8 @@ export function resizeSplitAtPath<Id extends string>(
     if (index < 0 || index + 1 >= sizes.length) return node;
     const pairTotal = sizes[index] + sizes[index + 1];
     const measuredTotal = Math.max(1, firstSize + secondSize);
-    sizes[index] = Math.max(0.01, pairTotal * (firstSize / measuredTotal));
-    sizes[index + 1] = Math.max(0.01, pairTotal * (secondSize / measuredTotal));
+    sizes[index] = Math.max(0.05, pairTotal * (firstSize / measuredTotal));
+    sizes[index + 1] = Math.max(0.05, pairTotal * (secondSize / measuredTotal));
     return { ...node, sizes };
   }
   if (node.type !== "split") return node;
@@ -185,6 +264,202 @@ export function resizeSplitAtPath<Id extends string>(
         ? resizeSplitAtPath(child, tail, index, firstSize, secondSize)
         : child,
     ),
+  };
+}
+
+export function equalizeSplitAtPath<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+  path: number[],
+  index: number,
+): WorkspaceLayoutNode<Id> {
+  if (path.length === 0) {
+    if (node.type !== "split") return node;
+    const sizes = node.children.map((_, childIndex) => node.sizes?.[childIndex] ?? 1);
+    if (index < 0 || index + 1 >= sizes.length) return node;
+    const avg = (sizes[index] + sizes[index + 1]) / 2;
+    sizes[index] = avg;
+    sizes[index + 1] = avg;
+    return { ...node, sizes };
+  }
+  if (node.type !== "split") return node;
+  const [head, ...tail] = path;
+  return {
+    ...node,
+    children: node.children.map((child, childIndex) =>
+      childIndex === head ? equalizeSplitAtPath(child, tail, index) : child,
+    ),
+  };
+}
+
+export function setSplitPairWeightsAtPath<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+  path: number[],
+  index: number,
+  firstWeight: number,
+  secondWeight: number,
+): WorkspaceLayoutNode<Id> {
+  if (path.length === 0) {
+    if (node.type !== "split") return node;
+    const sizes = node.children.map((_, childIndex) => node.sizes?.[childIndex] ?? 1);
+    if (index < 0 || index + 1 >= sizes.length) return node;
+    sizes[index] = Math.max(0.15, firstWeight);
+    sizes[index + 1] = Math.max(0.15, secondWeight);
+    return { ...node, sizes };
+  }
+  if (node.type !== "split") return node;
+  const [head, ...tail] = path;
+  return {
+    ...node,
+    children: node.children.map((child, childIndex) =>
+      childIndex === head
+        ? setSplitPairWeightsAtPath(child, tail, index, firstWeight, secondWeight)
+        : child,
+    ),
+  };
+}
+
+export type ComputeResizeStepParams<Id extends string> = {
+  tree: WorkspaceLayoutNode<Id>;
+  healthyPairWeights: [number, number];
+  folds: Partial<Record<Id, FoldState>>;
+  path: number[];
+  index: number;
+  direction: "horizontal" | "vertical";
+  startFirstPx: number;
+  startSecondPx: number;
+  deltaPx: number;
+};
+
+export type ComputeResizeStepResult<Id extends string> = {
+  tree: WorkspaceLayoutNode<Id>;
+  folds: Partial<Record<Id, FoldState>>;
+  nearFoldSide: "first" | "second" | null;
+  snappedSide: "first" | "second" | null;
+};
+
+/**
+ * Computes the next split tree and fold map for a single divider drag frame.
+ * Supports recursive subtrees (folding all panels inside a nested column/row),
+ * hysteresis when dragging a folded panel back open, and restores healthy
+ * pre-fold weights so unfolding never snaps back to a crushed sliver.
+ */
+export function computeResizeStep<Id extends string>({
+  tree,
+  healthyPairWeights,
+  folds,
+  path,
+  index,
+  direction,
+  startFirstPx,
+  startSecondPx,
+  deltaPx,
+}: ComputeResizeStepParams<Id>): ComputeResizeStepResult<Id> {
+  const split = getSplitAtPath(tree, path);
+  if (!split || split.type !== "split") {
+    return { tree, folds, nearFoldSide: null, snappedSide: null };
+  }
+  const first = split.children[index];
+  const second = split.children[index + 1];
+  if (!first || !second) {
+    return { tree, folds, nearFoldSide: null, snappedSide: null };
+  }
+
+  const snapThreshold =
+    direction === "horizontal" ? HORIZONTAL_FOLD_SNAP_PX : VERTICAL_FOLD_SNAP_PX;
+  const unfoldThreshold =
+    direction === "horizontal" ? HORIZONTAL_UNFOLD_THRESHOLD_PX : VERTICAL_UNFOLD_THRESHOLD_PX;
+  const minOpenPx = direction === "horizontal" ? HORIZONTAL_MIN_OPEN_PX : VERTICAL_MIN_OPEN_PX;
+
+  const totalPx = Math.max(1, startFirstPx + startSecondPx);
+  const rawFirstPx = startFirstPx + deltaPx;
+  const rawSecondPx = totalPx - rawFirstPx;
+
+  const firstFolded = isNodeFolded(first, folds);
+  const secondFolded = isNodeFolded(second, folds);
+
+  // If first is currently folded, require dragging past unfoldThreshold to reopen it.
+  if (firstFolded) {
+    if (rawFirstPx >= unfoldThreshold) {
+      const nextFolds = setNodeFoldState(first, folds, "open");
+      const openFirst = Math.max(minOpenPx, rawFirstPx);
+      const openSecond = Math.max(minOpenPx, totalPx - openFirst);
+      return {
+        tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
+        folds: nextFolds,
+        nearFoldSide: null,
+        snappedSide: null,
+      };
+    }
+    return { tree, folds, nearFoldSide: null, snappedSide: "first" };
+  }
+
+  // If second is currently folded, require dragging past unfoldThreshold to reopen it.
+  if (secondFolded) {
+    if (rawSecondPx >= unfoldThreshold) {
+      const nextFolds = setNodeFoldState(second, folds, "open");
+      const openSecond = Math.max(minOpenPx, rawSecondPx);
+      const openFirst = Math.max(minOpenPx, totalPx - openSecond);
+      return {
+        tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
+        folds: nextFolds,
+        nearFoldSide: null,
+        snappedSide: null,
+      };
+    }
+    return { tree, folds, nearFoldSide: null, snappedSide: "second" };
+  }
+
+  // Both children are open: check snap-fold thresholds (works for leaf panels AND nested splits!)
+  if (rawFirstPx <= snapThreshold && totalPx > snapThreshold * 1.6) {
+    const nextFolds = setNodeFoldState(first, folds, "folded");
+    const restoredTree = setSplitPairWeightsAtPath(
+      tree,
+      path,
+      index,
+      healthyPairWeights[0],
+      healthyPairWeights[1],
+    );
+    return {
+      tree: restoredTree,
+      folds: nextFolds,
+      nearFoldSide: null,
+      snappedSide: "first",
+    };
+  }
+
+  if (rawSecondPx <= snapThreshold && totalPx > snapThreshold * 1.6) {
+    const nextFolds = setNodeFoldState(second, folds, "folded");
+    const restoredTree = setSplitPairWeightsAtPath(
+      tree,
+      path,
+      index,
+      healthyPairWeights[0],
+      healthyPairWeights[1],
+    );
+    return {
+      tree: restoredTree,
+      folds: nextFolds,
+      nearFoldSide: null,
+      snappedSide: "second",
+    };
+  }
+
+  // Normal live resize while open
+  const clampedFirst = Math.max(snapThreshold + 4, Math.min(totalPx - snapThreshold - 4, rawFirstPx));
+  const clampedSecond = Math.max(snapThreshold + 4, totalPx - clampedFirst);
+
+  let nearFoldSide: "first" | "second" | null = null;
+  if (rawFirstPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
+    nearFoldSide = "first";
+  } else if (rawSecondPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
+    nearFoldSide = "second";
+  }
+
+  return {
+    tree: resizeSplitAtPath(tree, path, index, clampedFirst, clampedSecond),
+    folds,
+    nearFoldSide,
+    snappedSide: null,
   };
 }
 

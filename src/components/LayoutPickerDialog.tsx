@@ -17,46 +17,61 @@ function columnsTemplate(columns: number[]): WorkspaceLayoutTemplate {
     : { type: "split", direction: "horizontal", children: columnNodes };
 }
 
+function rowsTemplate(rows: number[]): WorkspaceLayoutTemplate {
+  let index = 0;
+  const rowNodes = rows.map((colCount) => {
+    const panels = Array.from({ length: colCount }, () => ({ type: "panel" as const, index: index++ }));
+    return panels.length === 1
+      ? panels[0]
+      : { type: "split" as const, direction: "horizontal" as const, children: panels };
+  });
+  return rowNodes.length === 1
+    ? rowNodes[0]
+    : { type: "split", direction: "vertical", children: rowNodes };
+}
+
 export const DEFAULT_LAYOUT_PRESETS: Record<number, LayoutPreset[]> = {
-  1: [{ id: "1-single", label: "Single focus", layout: columnsTemplate([1]) }],
+  1: [{ id: "1-single", label: "Single Focus", layout: columnsTemplate([1]) }],
   2: [
-    { id: "2-cols", label: "2 Columns", layout: columnsTemplate([1, 1]) },
-    { id: "2-rows", label: "2 Stacked", layout: columnsTemplate([2]) },
+    { id: "2-cols", label: "Split Columns", layout: columnsTemplate([1, 1]) },
+    { id: "2-rows", label: "Stacked Rows", layout: columnsTemplate([2]) },
   ],
   3: [
-    { id: "3-cols", label: "3 Columns", layout: columnsTemplate([1, 1, 1]) },
-    { id: "3-1-2", label: "Focus + 2 Stacked", layout: columnsTemplate([1, 2]) },
-    { id: "3-2-1", label: "2 Stacked + Focus", layout: columnsTemplate([2, 1]) },
-    { id: "3-rows", label: "3 Stacked", layout: columnsTemplate([3]) },
+    { id: "3-cols", label: "Three Columns", layout: columnsTemplate([1, 1, 1]) },
+    { id: "3-1-2", label: "Focus + Two Stacked", layout: columnsTemplate([1, 2]) },
+    { id: "3-2-1", label: "Two Stacked + Focus", layout: columnsTemplate([2, 1]) },
+    { id: "3-top-2", label: "Hero + Two Below", layout: rowsTemplate([1, 2]) },
+    { id: "3-2-bottom", label: "Two Above + Wide", layout: rowsTemplate([2, 1]) },
+    { id: "3-rows", label: "Three Stacked", layout: columnsTemplate([3]) },
   ],
   4: [
-    { id: "4-cols", label: "4 Columns", layout: columnsTemplate([1, 1, 1, 1]) },
+    { id: "4-studio", label: "Studio Trio", layout: columnsTemplate([1, 2, 1]) },
     { id: "4-grid", label: "2 × 2 Grid", layout: columnsTemplate([2, 2]) },
-    { id: "4-1-1-2", label: "2 Cols + 2 Stacked", layout: columnsTemplate([1, 1, 2]) },
-    { id: "4-2-1-1", label: "2 Stacked + 2 Cols", layout: columnsTemplate([2, 1, 1]) },
-    { id: "4-1-3", label: "Focus + 3 Stacked", layout: columnsTemplate([1, 3]) },
-    { id: "4-3-1", label: "3 Stacked + Focus", layout: columnsTemplate([3, 1]) },
+    { id: "4-1-1-2", label: "Two Cols + Stacked", layout: columnsTemplate([1, 1, 2]) },
+    { id: "4-top-3", label: "Top Banner + Three", layout: rowsTemplate([1, 3]) },
+    { id: "4-1-3", label: "Focus + Three Rail", layout: columnsTemplate([1, 3]) },
+    { id: "4-cols", label: "Four Columns", layout: columnsTemplate([1, 1, 1, 1]) },
   ],
   5: [
-    { id: "5-cols", label: "5 Columns", layout: columnsTemplate([1, 1, 1, 1, 1]) },
     { id: "5-1-2-2", label: "Focus + 2 × 2", layout: columnsTemplate([1, 2, 2]) },
+    { id: "5-2-1-2", label: "Command Center", layout: columnsTemplate([2, 1, 2]) },
     { id: "5-2-2-1", label: "2 × 2 + Focus", layout: columnsTemplate([2, 2, 1]) },
-    { id: "5-2-1-2", label: "2 + 1 + 2", layout: columnsTemplate([2, 1, 2]) },
-    { id: "5-2-3", label: "2 Left + 3 Right", layout: columnsTemplate([2, 3]) },
-    { id: "5-3-2", label: "3 Left + 2 Right", layout: columnsTemplate([3, 2]) },
+    { id: "5-top-2-2", label: "Header + 2 × 2", layout: rowsTemplate([1, 2, 2]) },
+    { id: "5-2-3", label: "Two Left + Three Right", layout: columnsTemplate([2, 3]) },
+    { id: "5-cols", label: "Five Columns", layout: columnsTemplate([1, 1, 1, 1, 1]) },
   ],
   6: [
     { id: "6-3x2", label: "3 × 2 Grid", layout: columnsTemplate([2, 2, 2]) },
     { id: "6-2x3", label: "2 × 3 Grid", layout: columnsTemplate([3, 3]) },
-    { id: "6-1-2-3", label: "1 + 2 + 3 Cascade", layout: columnsTemplate([1, 2, 3]) },
-    { id: "6-1-1-2-2", label: "2 Cols + 2 × 2", layout: columnsTemplate([1, 1, 2, 2]) },
-    { id: "6-cols", label: "6 Columns", layout: columnsTemplate([1, 1, 1, 1, 1, 1]) },
+    { id: "6-1-2-3", label: "Cascade 1-2-3", layout: columnsTemplate([1, 2, 3]) },
+    { id: "6-1-1-2-2", label: "Two Cols + 2 × 2", layout: columnsTemplate([1, 1, 2, 2]) },
+    { id: "6-cols", label: "Six Columns", layout: columnsTemplate([1, 1, 1, 1, 1, 1]) },
   ],
   7: [
-    { id: "7-2-2-3", label: "2 + 2 + 3", layout: columnsTemplate([2, 2, 3]) },
-    { id: "7-3-2-2", label: "3 + 2 + 2", layout: columnsTemplate([3, 2, 2]) },
-    { id: "7-2-3-2", label: "2 + 3 + 2", layout: columnsTemplate([2, 3, 2]) },
-    { id: "7-1-2-2-2", label: "Focus + Three 2s", layout: columnsTemplate([1, 2, 2, 2]) },
+    { id: "7-2-2-3", label: "2 + 2 + 3 Studio", layout: columnsTemplate([2, 2, 3]) },
+    { id: "7-3-2-2", label: "3 + 2 + 2 Studio", layout: columnsTemplate([3, 2, 2]) },
+    { id: "7-2-3-2", label: "2 + 3 + 2 Center", layout: columnsTemplate([2, 3, 2]) },
+    { id: "7-1-2-2-2", label: "Focus + Three Pairs", layout: columnsTemplate([1, 2, 2, 2]) },
     { id: "7-3-4", label: "3 Left + 4 Right", layout: columnsTemplate([3, 4]) },
   ],
 };
@@ -68,7 +83,7 @@ function generateFallbackPresets(count: number): LayoutPreset[] {
   const twoCols = [half, count - half].filter((n) => n > 0);
   return [
     { id: `${count}-cols`, label: `${count} Columns`, layout: columnsTemplate(cols) },
-    { id: `${count}-2cols`, label: `${twoCols.join(" + ")}`, layout: columnsTemplate(twoCols) },
+    { id: `${count}-2cols`, label: `${twoCols.join(" + ")} Split`, layout: columnsTemplate(twoCols) },
     { id: `${count}-rows`, label: `${count} Stacked`, layout: columnsTemplate([count]) },
   ];
 }
@@ -132,17 +147,38 @@ export function LayoutPickerDialog({
   }, [open]);
 
   const presets = customPresets[selectedCount] ?? generateFallbackPresets(selectedCount);
+
   const renderPreview = (node: WorkspaceLayoutTemplate, current: boolean, key = "root"): ReactNode => {
-    const activeBorder = current
-      ? "border-[var(--rtw-accent,#602329)]/40"
-      : "border-[var(--rtw-border-strong,#dfd6ce)]";
     if (node.type === "panel") {
-      return <div key={key} className={`min-h-0 min-w-0 flex-1 rounded-sm border bg-[var(--rtw-surface,#fffdfb)] ${activeBorder}`} />;
+      return (
+        <div
+          key={key}
+          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[5px] border transition-colors ${
+            current
+              ? "border-[var(--rtw-accent,#6366f1)]/55 bg-[var(--rtw-surface,#ffffff)]"
+              : "border-[var(--rtw-border-strong,#c9d3e2)]/80 bg-[var(--rtw-surface,#ffffff)] group-hover:border-[var(--rtw-accent,#6366f1)]/45"
+          }`}
+        >
+          {/* Mini Panel Chrome Header */}
+          <div
+            className={`h-[6px] w-full shrink-0 border-b ${
+              current
+                ? "border-[var(--rtw-accent,#6366f1)]/20 bg-[var(--rtw-accent-tint,rgba(99,102,241,0.14))]"
+                : "border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)]"
+            }`}
+          />
+          {/* Subtle Architectural Content Lines */}
+          <div className="flex flex-1 flex-col justify-center gap-1 p-1.5 opacity-45">
+            <div className="h-[2.5px] w-2/3 rounded-full bg-[var(--rtw-border-strong,#c9d3e2)]" />
+            <div className="h-[2.5px] w-1/2 rounded-full bg-[var(--rtw-border,#dfe5ef)]" />
+          </div>
+        </div>
+      );
     }
     return (
       <div
         key={key}
-        className={`flex min-h-0 min-w-0 flex-1 gap-1.5 ${node.direction === "horizontal" ? "flex-row" : "flex-col"}`}
+        className={`flex min-h-0 min-w-0 flex-1 gap-1 ${node.direction === "horizontal" ? "flex-row" : "flex-col"}`}
       >
         {node.children.map((child, index) => renderPreview(child, current, `${key}-${index}`))}
       </div>
@@ -160,12 +196,12 @@ export function LayoutPickerDialog({
             title={renderTooltip ? undefined : "Choose workspace layout"}
             className={
               iconOnly
-                ? "inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-muted,#665b56)] transition-colors hover:bg-[var(--rtw-surface-subtle,#f4efe9)] hover:text-[var(--rtw-text,#352c29)]"
-                : "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[var(--rtw-text-muted,#665b56)] transition-colors hover:bg-[var(--rtw-surface-subtle,#f4efe9)] hover:text-[var(--rtw-text,#352c29)]"
+                ? "inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-[var(--rtw-text-muted,#475569)] transition-colors hover:bg-[var(--rtw-surface-subtle,#edf1f7)] hover:text-[var(--rtw-text-strong,#0f172a)]"
+                : "inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 text-xs font-medium text-[var(--rtw-text,#1e293b)] transition-colors hover:border-[var(--rtw-border-strong,#c9d3e2)] hover:bg-[var(--rtw-surface-subtle,#edf1f7)]"
             }
           >
-            <LayoutIcon className="size-3.5" />
-            {!iconOnly && <span>Layout</span>}
+            <LayoutIcon className="size-3.5 text-[var(--rtw-accent,#6366f1)]" />
+            {!iconOnly && <span>Layouts</span>}
           </button>
         </TooltipSlot>
       ) : (
@@ -177,28 +213,28 @@ export function LayoutPickerDialog({
           role="dialog"
           aria-modal="true"
           aria-labelledby="rtw-layout-picker-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+          className="rtw-animate-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-sm"
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-3xl overflow-hidden rounded-[var(--rtw-radius-dialog,0.75rem)] border border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)] shadow-[var(--rtw-shadow-dialog,0_24px_60px_rgba(35,28,25,0.2))]"
+            className="rtw-animate-modal w-full max-w-3xl overflow-hidden rounded-[var(--rtw-radius-dialog,1rem)] border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)] shadow-[var(--rtw-shadow-dialog)]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--rtw-border-muted,#efe9e3)] bg-[var(--rtw-surface-muted,#faf7f4)] px-5 py-3.5">
-              <div className="flex items-center gap-2.5">
-                <span className="grid size-8 place-items-center rounded-md bg-[var(--rtw-accent-tint,rgba(96,35,41,0.12))] text-[var(--rtw-accent,#602329)]">
-                  <LayoutIcon className="size-4" />
+            <div className="flex items-center justify-between border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span className="grid size-9 place-items-center rounded-xl bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]">
+                  <LayoutIcon className="size-4.5" />
                 </span>
                 <div>
                   <h2
                     id="rtw-layout-picker-title"
-                    className="text-sm font-semibold text-[var(--rtw-text-strong,#2d2522)]"
+                    className="text-sm font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]"
                   >
-                    Workspace layout
+                    Workspace Layouts
                   </h2>
-                  <p className="text-[11px] text-[var(--rtw-text-subtle,#71655f)]">
-                    Select panel count, then click an arrangement to apply immediately.
+                  <p className="text-xs text-[var(--rtw-text-subtle,#64748b)]">
+                    Pick a panel count and click any blueprint to rearrange instantly.
                   </p>
                 </div>
               </div>
@@ -206,22 +242,22 @@ export function LayoutPickerDialog({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close layout dialog"
-                className="flex size-8 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#71655f)] transition-colors hover:bg-[var(--rtw-surface-hover,#ebe4dd)] hover:text-[var(--rtw-text-strong,#2d2522)]"
+                className="flex size-8 cursor-pointer items-center justify-center rounded-lg text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
                 <CloseIcon className="size-4" />
               </button>
             </div>
 
-            <div className="space-y-4 p-5">
+            <div className="space-y-5 p-5">
               {/* Segmented Panel Count Selector */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-[var(--rtw-text-muted,#665b56)]">
-                  Panels to show
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-medium text-[var(--rtw-text-muted,#475569)]">
+                  Visible panels
                 </span>
                 <div
                   role="group"
                   aria-label="Number of panels"
-                  className="inline-flex rounded-md border border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface-subtle,#f4efe9)] p-1"
+                  className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-subtle,#edf1f7)] p-1"
                 >
                   {sectionCounts.map((count) => {
                     const isSelected = selectedCount === count;
@@ -231,10 +267,10 @@ export function LayoutPickerDialog({
                         type="button"
                         onClick={() => setSelectedCount(count)}
                         aria-pressed={isSelected}
-                        className={`flex h-7 min-w-8 cursor-pointer items-center justify-center rounded-sm px-2 text-xs font-semibold transition-all ${
+                        className={`flex h-7 min-w-9 cursor-pointer items-center justify-center rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-all duration-150 ${
                           isSelected
-                            ? "bg-[var(--rtw-accent,#602329)] text-[var(--rtw-accent-foreground,#ffffff)] shadow-xs"
-                            : "text-[var(--rtw-text-muted,#665b56)] hover:text-[var(--rtw-text-strong,#2d2522)]"
+                            ? "bg-[var(--rtw-accent,#6366f1)] text-[var(--rtw-accent-foreground,#ffffff)] shadow-sm"
+                            : "text-[var(--rtw-text-muted,#475569)] hover:bg-[var(--rtw-surface-hover,#e5ebf3)]/60 hover:text-[var(--rtw-text-strong,#0f172a)]"
                         }`}
                       >
                         {count}
@@ -244,7 +280,7 @@ export function LayoutPickerDialog({
                 </div>
               </div>
 
-              {/* Preset Grid */}
+              {/* Miniature Workspace Blueprint Grid */}
               <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
                 {presets.map((preset) => {
                   const isCurrent = layoutTemplateSignature(preset.layout) === currentSignature;
@@ -253,29 +289,33 @@ export function LayoutPickerDialog({
                       key={preset.id}
                       type="button"
                       aria-label={`Apply ${preset.label}`}
+                      aria-pressed={isCurrent}
                       onClick={() => {
                         onApplyLayout(preset.layout);
                         setOpen(false);
                       }}
-                      className={`group relative flex h-28 cursor-pointer overflow-hidden rounded-md border bg-[var(--rtw-bg,#f3eee9)] p-2 transition-all sm:h-32 ${
+                      className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all duration-150 ${
                         isCurrent
-                          ? "border-[var(--rtw-accent,#602329)] ring-2 ring-[var(--rtw-accent-ring,rgba(96,35,41,0.3))]"
-                          : "border-[var(--rtw-border,#e7dfd8)] hover:border-[var(--rtw-accent,#602329)]/60"
+                          ? "border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint,rgba(99,102,241,0.08))] ring-1 ring-[var(--rtw-accent-ring)]"
+                          : "border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-muted,#f4f7fb)] hover:-translate-y-0.5 hover:border-[var(--rtw-accent,#6366f1)]/60 hover:bg-[var(--rtw-surface,#ffffff)] hover:shadow-md"
                       }`}
                     >
-                      <div className="flex h-full w-full">{renderPreview(preset.layout, isCurrent)}</div>
-
-                      {isCurrent && (
-                        <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[var(--rtw-accent,#602329)] px-2 py-0.5 text-[10px] font-semibold text-[var(--rtw-accent-foreground,#ffffff)] shadow-xs group-hover:opacity-0">
-                          <CheckIcon className="size-3" />
-                          Active
+                      <div className="flex h-24 w-full bg-[var(--rtw-bg,#f1f4f9)] p-2 sm:h-26">
+                        {renderPreview(preset.layout, isCurrent)}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#eaedf4)] px-3 py-2">
+                        <span
+                          className={`truncate text-xs font-medium ${
+                            isCurrent
+                              ? "font-semibold text-[var(--rtw-accent,#6366f1)]"
+                              : "text-[var(--rtw-text,#1e293b)] group-hover:text-[var(--rtw-text-strong,#0f172a)]"
+                          }`}
+                        >
+                          {preset.label}
                         </span>
-                      )}
-
-                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/10 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
-                        <span className="rounded-full bg-[var(--rtw-surface,#fffdfb)] px-4 py-1.5 text-xs font-semibold text-[var(--rtw-text-strong,#2d2522)] shadow-md">
-                          Apply
-                        </span>
+                        {isCurrent && (
+                          <CheckIcon className="size-3.5 shrink-0 text-[var(--rtw-accent,#6366f1)]" />
+                        )}
                       </div>
                     </button>
                   );
@@ -285,7 +325,7 @@ export function LayoutPickerDialog({
 
             {/* Footer */}
             {(onSaveAsDefault || renderFooterExtra) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#efe9e3)] bg-[var(--rtw-surface-muted,#faf7f4)] px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-5 py-3">
                 {onSaveAsDefault ? (
                   <button
                     type="button"
@@ -298,9 +338,9 @@ export function LayoutPickerDialog({
                         setSavingDefault(false);
                       }
                     }}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[var(--rtw-border-strong,#dfd6ce)] bg-[var(--rtw-surface,#fffdfb)] px-3 py-1.5 text-xs font-medium text-[var(--rtw-text,#352c29)] transition-colors hover:border-[var(--rtw-accent,#602329)]/50 hover:text-[var(--rtw-accent,#602329)] disabled:opacity-50"
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--rtw-border-strong,#c9d3e2)] bg-[var(--rtw-surface,#ffffff)] px-3 text-xs font-medium text-[var(--rtw-text,#1e293b)] transition-colors hover:border-[var(--rtw-accent,#6366f1)]/60 hover:text-[var(--rtw-accent,#6366f1)] disabled:opacity-50"
                   >
-                    <BookmarkIcon className="size-3.5 text-[var(--rtw-accent,#602329)]" />
+                    <BookmarkIcon className="size-3.5 text-[var(--rtw-accent,#6366f1)]" />
                     <span>{savingDefault ? "Saving…" : "Save current as default"}</span>
                   </button>
                 ) : (

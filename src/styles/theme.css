@@ -1,37 +1,119 @@
 :root {
   /* Accent / brand color */
-  --rtw-accent: #602329;
-  --rtw-accent-hover: #4e1c21;
+  --rtw-accent: #6366f1;
+  --rtw-accent-hover: #4f46e5;
   --rtw-accent-foreground: #ffffff;
-  --rtw-accent-tint: rgba(96, 35, 41, 0.12);
-  --rtw-accent-tint-strong: rgba(96, 35, 41, 0.16);
-  --rtw-accent-ring: rgba(96, 35, 41, 0.3);
-  --rtw-accent-ring-subtle: rgba(96, 35, 41, 0.25);
+  --rtw-accent-tint: rgba(99, 102, 241, 0.12);
+  --rtw-accent-tint-strong: rgba(99, 102, 241, 0.2);
+  --rtw-accent-ring: rgba(99, 102, 241, 0.48);
+  --rtw-accent-ring-subtle: rgba(99, 102, 241, 0.28);
 
   /* Surfaces */
-  --rtw-bg: #f3eee9;
-  --rtw-surface: #fffdfb;
-  --rtw-surface-muted: #faf7f4;
-  --rtw-surface-subtle: #f4efe9;
-  --rtw-surface-hover: #ebe4dd;
-  --rtw-surface-drop: #f7ecea;
+  --rtw-bg: #f1f4f9;
+  --rtw-surface: #ffffff;
+  --rtw-surface-header: #f8fafc;
+  --rtw-surface-muted: #f4f7fb;
+  --rtw-surface-subtle: #edf1f7;
+  --rtw-surface-hover: #e5ebf3;
+  --rtw-surface-drop: rgba(99, 102, 241, 0.08);
 
   /* Borders */
-  --rtw-border: #e7dfd8;
-  --rtw-border-strong: #dfd6ce;
-  --rtw-border-muted: #efe9e3;
-  --rtw-border-dashed: #d8cec7;
+  --rtw-border: #dfe5ef;
+  --rtw-border-strong: #c9d3e2;
+  --rtw-border-muted: #eaedf4;
+  --rtw-border-dashed: #b9c5d6;
 
   /* Text */
-  --rtw-text: #352c29;
-  --rtw-text-strong: #2d2522;
-  --rtw-text-muted: #665b56;
-  --rtw-text-subtle: #71655f;
-  --rtw-text-faint: #8b7a72;
+  --rtw-text: #1e293b;
+  --rtw-text-strong: #0f172a;
+  --rtw-text-muted: #475569;
+  --rtw-text-subtle: #64748b;
+  --rtw-text-faint: #94a3b8;
 
   /* Shadows & Radii */
-  --rtw-shadow-panel: 0 1px 3px rgba(54, 34, 27, 0.07);
-  --rtw-shadow-dialog: 0 24px 60px rgba(35, 28, 25, 0.2);
-  --rtw-radius-panel: 0.75rem;
-  --rtw-radius-dialog: 0.75rem;
+  --rtw-shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 14px rgba(15, 23, 42, 0.03);
+  --rtw-shadow-dialog: 0 24px 64px -12px rgba(15, 23, 42, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --rtw-radius-panel: 0.875rem;
+  --rtw-radius-dialog: 1rem;
+}
+
+@keyframes rtw-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rtw-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rtw-panel-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rtw-drop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.rtw-animate-modal {
+  animation: rtw-modal-in 190ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rtw-animate-backdrop {
+  animation: rtw-backdrop-in 150ms ease-out both;
+}
+
+.rtw-animate-panel {
+  animation: rtw-panel-in 210ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rtw-animate-drop {
+  animation: rtw-drop-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Smooth flex transitions for fold/unfold/equalize; disabled while actively dragging a divider */
+.rtw-split-child {
+  transition:
+    flex-grow 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    flex-basis 210ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease;
+}
+
+[data-rtw-resizing="true"] .rtw-split-child {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtw-animate-modal,
+  .rtw-animate-backdrop,
+  .rtw-animate-panel,
+  .rtw-animate-drop,
+  .rtw-split-child {
+    animation: none !important;
+    transition: none !important;
+  }
 }

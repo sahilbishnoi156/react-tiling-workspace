@@ -22,13 +22,16 @@ import type {
   WorkspacePanelDef,
 } from "../types";
 import {
+  computeResizeStep,
   createHorizontalTree,
+  equalizeSplitAtPath,
   getPanelIds,
   getSplitAtPath,
   insertBesidePanel,
   instantiateLayoutTemplate,
   layoutTreeSignature,
   MAX_WORKSPACE_SPLIT_DEPTH,
+  normalizeLayoutTree,
   removePanel,
   resizeSplitAtPath,
   splitDepth,
@@ -41,7 +44,7 @@ import {
   type MobileBottomBarItem,
   type MobileBottomBarSubItem,
 } from "./MobileBottomBar";
-import { WorkspaceLayoutNodeView } from "./WorkspaceLayoutNode";
+import { type NearFoldTarget, WorkspaceLayoutNodeView } from "./WorkspaceLayoutNode";
 import { WorkspaceTopBar } from "./WorkspaceTopBar";
 
 type DragOverTarget<Id extends string> =
@@ -51,17 +54,17 @@ type DragOverTarget<Id extends string> =
 
 type ResizeState = {
   path: number[];
+  pathKey: string;
   index: number;
   direction: "horizontal" | "vertical";
   startX: number;
   startY: number;
   startFirstPx: number;
   startSecondPx: number;
+  healthyPairWeights: [number, number];
 };
 
 const DEFAULT_STORAGE_KEY = "react-tiling-workspace.layout.v2";
-const FOLD_SNAP_THRESHOLD = 56;
-const COLLAPSE_SNAP_THRESHOLD = 60;
 
 function getDefaultState<Id extends string>(
   panelList: WorkspacePanelDef<Id>[],
@@ -74,7 +77,9 @@ function getDefaultState<Id extends string>(
       `Invalid defaultLayout: expected a valid split tree with unique declared panel IDs and no more than ${MAX_WORKSPACE_SPLIT_DEPTH} split levels.`,
     );
   }
-  const defaultIds = panelList.filter((panel) => panel.defaultOpen !== false).map((panel) => panel.id);
+  const defaultIds = panelList
+    .filter((panel) => panel.defaultOpen !== false)
+    .map((panel) => panel.id);
   const tree =
     defaultLayout ??
     createHorizontalTree(defaultIds.length > 0 ? defaultIds : panelList.slice(0, 1).map((p) => p.id));
@@ -84,17 +89,17 @@ function getDefaultState<Id extends string>(
 function getDropPosition(event: DragEvent): DropPosition {
   const rect = event.currentTarget.getBoundingClientRect();
   const relativeX = (event.clientX - rect.left) / Math.max(1, rect.width);
-  if (relativeX < 0.25) return "left";
-  if (relativeX > 0.75) return "right";
+  if (relativeX < 0.28) return "left";
+  if (relativeX > 0.72) return "right";
   const relativeY = (event.clientY - rect.top) / Math.max(1, rect.height);
   return relativeY < 0.5 ? "top" : "bottom";
 }
 
 function WorkspaceBodySkeleton() {
   return (
-    <div className="flex min-h-0 flex-1 gap-2 bg-[var(--rtw-bg,#f3eee9)] p-2" aria-busy="true">
-      <div className="flex-1 animate-pulse rounded-[var(--rtw-radius-panel,0.75rem)] border border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)]" />
-      <div className="hidden flex-1 animate-pulse rounded-[var(--rtw-radius-panel,0.75rem)] border border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)] lg:block" />
+    <div className="flex min-h-0 flex-1 gap-2.5 bg-[var(--rtw-bg,#f1f4f9)] p-2.5" aria-busy="true">
+      <div className="flex-1 animate-pulse rounded-[var(--rtw-radius-panel,0.875rem)] border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)]" />
+      <div className="hidden flex-1 animate-pulse rounded-[var(--rtw-radius-panel,0.875rem)] border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)] lg:block" />
     </div>
   );
 }
@@ -168,9 +173,16 @@ export function TilingWorkspace<Id extends string = string>({
   const [focusedPanelId, setFocusedPanelId] = useState<Id | null>(openIds[0] ?? panels[0]?.id ?? null);
   const [draggedId, setDraggedId] = useState<Id | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<DragOverTarget<Id>>(null);
+  const [isResizing, setIsResizing] = useState(false);
+  const [activeDividerKey, setActiveDividerKey] = useState<string | null>(null);
+  const [nearFoldTarget, setNearFoldTarget] = useState<NearFoldTarget>(null);
+
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<ResizeState | null>(null);
+  const latestLayoutRef = useRef<WorkspaceLayoutState<Id>>(layout);
+  latestLayoutRef.current = layout;
+
   const isDesktop = useIsDesktop(breakpointPx);
 
   const persistLayout = useCallback(
@@ -190,11 +202,15 @@ export function TilingWorkspace<Id extends string = string>({
       updater:
         | WorkspaceLayoutState<Id>
         | ((previous: WorkspaceLayoutState<Id>) => WorkspaceLayoutState<Id>),
+      options?: { skipPersist?: boolean },
     ) => {
       const commit = (previous: WorkspaceLayoutState<Id>) => {
         const next = typeof updater === "function" ? updater(previous) : updater;
         if (next.tree && !validateLayoutTree(next.tree, knownIds)) return previous;
-        persistLayout(next);
+        latestLayoutRef.current = next;
+        if (!options?.skipPersist) {
+          persistLayout(next);
+        }
         onLayoutChange?.(next);
         return next;
       };
@@ -232,58 +248,79 @@ export function TilingWorkspace<Id extends string = string>({
     function handlePointerMove(event: PointerEvent) {
       const resize = resizeRef.current;
       if (!resize) return;
-      const delta = resize.direction === "horizontal"
-        ? event.clientX - resize.startX
-        : event.clientY - resize.startY;
-      const rawFirstSize = resize.startFirstPx + delta;
-      const rawSecondSize = resize.startFirstPx + resize.startSecondPx - rawFirstSize;
-      const firstSize = Math.max(42, rawFirstSize);
-      const secondSize = Math.max(42, rawSecondSize);
-      const snapThreshold =
-        resize.direction === "horizontal" ? FOLD_SNAP_THRESHOLD : COLLAPSE_SNAP_THRESHOLD;
-      updateLayout((previous) => ({
-        ...previous,
-        tree: previous.tree
-          ? (() => {
-              const split = getSplitAtPath(previous.tree!, resize.path);
-              const first = split?.type === "split" ? split.children[resize.index] : null;
-              const second = split?.type === "split" ? split.children[resize.index + 1] : null;
-              const firstSnaps = first?.type === "panel" && rawFirstSize <= snapThreshold;
-              const secondSnaps = second?.type === "panel" && rawSecondSize <= snapThreshold;
-              if (firstSnaps || secondSnaps) return previous.tree;
-              return resizeSplitAtPath(previous.tree!, resize.path, resize.index, firstSize, secondSize);
-            })()
-          : null,
-        folds: previous.tree
-          ? (() => {
-              const split = getSplitAtPath(previous.tree!, resize.path);
-              if (split?.type !== "split") return previous.folds;
-              const first = split.children[resize.index];
-              const second = split.children[resize.index + 1];
-              const folds = { ...previous.folds };
-              if (first?.type === "panel") {
-                folds[first.id] = rawFirstSize <= snapThreshold ? "folded" : "open";
-              }
-              if (second?.type === "panel") {
-                folds[second.id] = rawSecondSize <= snapThreshold ? "folded" : "open";
-              }
-              return folds;
-            })()
-          : previous.folds,
-      }));
+      const deltaPx =
+        resize.direction === "horizontal"
+          ? event.clientX - resize.startX
+          : event.clientY - resize.startY;
+
+      let nextNearFold: NearFoldTarget = null;
+
+      updateLayout(
+        (previous) => {
+          if (!previous.tree) return previous;
+          const result = computeResizeStep({
+            tree: previous.tree,
+            healthyPairWeights: resize.healthyPairWeights,
+            folds: previous.folds,
+            path: resize.path,
+            index: resize.index,
+            direction: resize.direction,
+            startFirstPx: resize.startFirstPx,
+            startSecondPx: resize.startSecondPx,
+            deltaPx,
+          });
+          if (result.nearFoldSide) {
+            nextNearFold = {
+              pathKey: resize.pathKey,
+              childIndex: result.nearFoldSide === "first" ? resize.index : resize.index + 1,
+            };
+          }
+          if (result.tree === previous.tree && result.folds === previous.folds) {
+            return previous;
+          }
+          return {
+            ...previous,
+            tree: result.tree,
+            folds: result.folds,
+          };
+        },
+        { skipPersist: true },
+      );
+
+      setNearFoldTarget((prev) => {
+        if (!nextNearFold && !prev) return prev;
+        if (
+          nextNearFold &&
+          prev &&
+          nextNearFold.pathKey === prev.pathKey &&
+          nextNearFold.childIndex === prev.childIndex
+        ) {
+          return prev;
+        }
+        return nextNearFold;
+      });
     }
+
     function handlePointerUp() {
       if (!resizeRef.current) return;
       resizeRef.current = null;
       document.body.style.userSelect = "";
+      document.body.style.cursor = "";
+      setIsResizing(false);
+      setActiveDividerKey(null);
+      setNearFoldTarget(null);
+      persistLayout(latestLayoutRef.current);
     }
+
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointercancel", handlePointerUp);
     return () => {
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointercancel", handlePointerUp);
     };
-  }, [updateLayout]);
+  }, [persistLayout, updateLayout]);
 
   const handleResizeStart = useCallback(
     (
@@ -292,11 +329,13 @@ export function TilingWorkspace<Id extends string = string>({
       index: number,
       direction: "horizontal" | "vertical",
     ) => {
-      const split = containerRef.current?.querySelector<HTMLElement>(
-        `[data-layout-path="${path.join(".")}"]`,
+      event.preventDefault();
+      const pathKey = path.join(".");
+      const splitElement = containerRef.current?.querySelector<HTMLElement>(
+        `[data-layout-path="${pathKey}"]`,
       );
-      const childElements = split
-        ? Array.from(split.children).filter(
+      const childElements = splitElement
+        ? Array.from(splitElement.children).filter(
             (element): element is HTMLElement =>
               element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
           )
@@ -304,38 +343,97 @@ export function TilingWorkspace<Id extends string = string>({
       const first = childElements[index]?.getBoundingClientRect();
       const second = childElements[index + 1]?.getBoundingClientRect();
       if (!first || !second) return;
+
+      const currentTree = latestLayoutRef.current.tree;
+      const splitNode = currentTree ? getSplitAtPath(currentTree, path) : null;
+      const w0 =
+        splitNode?.type === "split" ? Math.max(0.35, splitNode.sizes?.[index] ?? 1) : 1;
+      const w1 =
+        splitNode?.type === "split" ? Math.max(0.35, splitNode.sizes?.[index + 1] ?? 1) : 1;
+
       resizeRef.current = {
         path,
+        pathKey,
         index,
         direction,
         startX: event.clientX,
         startY: event.clientY,
         startFirstPx: direction === "horizontal" ? first.width : first.height,
         startSecondPx: direction === "horizontal" ? second.width : second.height,
+        healthyPairWeights: [w0, w1],
       };
+
+      setIsResizing(true);
+      setActiveDividerKey(`${pathKey}:${index}`);
       document.body.style.userSelect = "none";
+      document.body.style.cursor = direction === "horizontal" ? "col-resize" : "row-resize";
     },
     [],
   );
 
-  const toggleFold = useCallback((id: Id) => {
-    updateLayout((previous) => ({
-      ...previous,
-      maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
-      folds: {
-        ...previous.folds,
-        [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
-      },
-    }));
-  }, [updateLayout]);
+  const handleEqualize = useCallback(
+    (path: number[], index: number) => {
+      updateLayout((previous) => {
+        if (!previous.tree) return previous;
+        return {
+          ...previous,
+          tree: equalizeSplitAtPath(previous.tree, path, index),
+        };
+      });
+    },
+    [updateLayout],
+  );
 
-  const toggleMaximize = useCallback((id: Id) => {
-    updateLayout((previous) => ({
-      ...previous,
-      maximizedId: previous.maximizedId === id ? null : id,
-      folds: { ...previous.folds, [id]: "open" },
-    }));
-  }, [updateLayout]);
+  const handleKeyboardResize = useCallback(
+    (
+      path: number[],
+      index: number,
+      _direction: "horizontal" | "vertical",
+      deltaRatio: number,
+    ) => {
+      updateLayout((previous) => {
+        if (!previous.tree) return previous;
+        const splitNode = getSplitAtPath(previous.tree, path);
+        if (!splitNode || splitNode.type !== "split") return previous;
+        const sizes = splitNode.children.map((_, i) => splitNode.sizes?.[i] ?? 1);
+        const first = sizes[index] ?? 1;
+        const second = sizes[index + 1] ?? 1;
+        const total = first + second;
+        const nextFirst = Math.max(total * 0.15, Math.min(total * 0.85, first + total * deltaRatio));
+        const nextSecond = total - nextFirst;
+        return {
+          ...previous,
+          tree: resizeSplitAtPath(previous.tree, path, index, nextFirst, nextSecond),
+        };
+      });
+    },
+    [updateLayout],
+  );
+
+  const toggleFold = useCallback(
+    (id: Id) => {
+      updateLayout((previous) => ({
+        ...previous,
+        maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
+        folds: {
+          ...previous.folds,
+          [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
+        },
+      }));
+    },
+    [updateLayout],
+  );
+
+  const toggleMaximize = useCallback(
+    (id: Id) => {
+      updateLayout((previous) => ({
+        ...previous,
+        maximizedId: previous.maximizedId === id ? null : id,
+        folds: { ...previous.folds, [id]: "open" },
+      }));
+    },
+    [updateLayout],
+  );
 
   const minimizePanel = useCallback(
     (id: Id, clearMobileTab = false) => {
@@ -354,22 +452,31 @@ export function TilingWorkspace<Id extends string = string>({
 
   const restorePanel = useCallback(
     (id: Id) => {
-      if (openIds.includes(id)) return;
       updateLayout((previous) => {
+        const currentOpenIds = getPanelIds(previous.tree);
+        if (currentOpenIds.includes(id)) return previous;
         let tree = previous.tree;
         const leaf: WorkspaceLayoutNode<Id> = { type: "panel", id };
         if (!tree) {
           tree = leaf;
-        } else if (tree.type === "split") {
-          tree = { ...tree, children: [...tree.children, leaf], sizes: undefined };
+        } else if (tree.type === "split" && tree.direction === "horizontal") {
+          tree = normalizeLayoutTree({
+            ...tree,
+            children: [...tree.children, leaf],
+            sizes: undefined,
+          });
         } else {
-          tree = { type: "split", direction: "horizontal", children: [tree, leaf] };
+          tree = normalizeLayoutTree({
+            type: "split",
+            direction: "horizontal",
+            children: [tree, leaf],
+          });
         }
         return { ...previous, tree, folds: { ...previous.folds, [id]: "open" } };
       });
       setMobileTab(id);
     },
-    [openIds, updateLayout],
+    [updateLayout],
   );
 
   const handleSelectMobileTab = useCallback(
@@ -400,37 +507,45 @@ export function TilingWorkspace<Id extends string = string>({
   const applyLayoutPreset = useCallback(
     (template: WorkspaceLayoutTemplate) => {
       updateLayout((previous) => {
-        const orderedIds = [...openIds, ...panels.map((panel) => panel.id).filter((id) => !openIds.includes(id))];
+        const currentOpenIds = getPanelIds(previous.tree);
+        const orderedIds = [
+          ...currentOpenIds,
+          ...panels.map((panel) => panel.id).filter((id) => !currentOpenIds.includes(id)),
+        ];
         const tree = instantiateLayoutTemplate(template, orderedIds);
         if (tree && !validateLayoutTree(tree, knownIds)) return previous;
         setMobileTab(getPanelIds(tree)[0] ?? null);
         return { tree, folds: {}, maximizedId: null };
       });
     },
-    [knownIds, openIds, panels, updateLayout],
+    [knownIds, panels, updateLayout],
   );
 
   const movePanel = useCallback(
     (sourceId: Id, targetId: Id, position: DropPosition) => {
-      if (sourceId === targetId || !layout.tree) return;
-      const stripped = removePanel(layout.tree, sourceId);
-      if (!stripped) {
-        updateLayout((previous) => ({
+      if (sourceId === targetId) return;
+      updateLayout((previous) => {
+        if (!previous.tree) return previous;
+        const stripped = removePanel(previous.tree, sourceId);
+        if (!stripped) {
+          return {
+            ...previous,
+            tree: { type: "panel", id: sourceId },
+          };
+        }
+        const candidate = insertBesidePanel(stripped, targetId, sourceId, position);
+        if (splitDepth(candidate) > MAX_WORKSPACE_SPLIT_DEPTH || !validateLayoutTree(candidate, knownIds)) {
+          return previous;
+        }
+        return {
           ...previous,
-          tree: { type: "panel", id: sourceId },
-        }));
-        return;
-      }
-      const candidate = insertBesidePanel(stripped, targetId, sourceId, position);
-      if (splitDepth(candidate) > 4 || !validateLayoutTree(candidate, knownIds)) return;
-      updateLayout((previous) => ({
-        ...previous,
-        tree: candidate,
-        maximizedId: null,
-        folds: { ...previous.folds, [sourceId]: "open" },
-      }));
+          tree: candidate,
+          maximizedId: null,
+          folds: { ...previous.folds, [sourceId]: "open" },
+        };
+      });
     },
-    [knownIds, layout.tree, updateLayout],
+    [knownIds, updateLayout],
   );
 
   const handleResetLayout = useCallback(() => {
@@ -549,43 +664,53 @@ export function TilingWorkspace<Id extends string = string>({
     ...(topPanels[0] ? [toMobileTab(topPanels[0])] : []),
     ...(topPanels[1] ? [toMobileTab(topPanels[1])] : []),
     ...(hasQuickActions
-      ? [{
-          id: "__quick_action__",
-          label: mobileQuickActionLabel,
-          icon: mobileQuickActionIcon,
-          variant: "accent" as const,
-          subItems: mobileQuickActions,
-        }]
+      ? [
+          {
+            id: "__quick_action__",
+            label: mobileQuickActionLabel,
+            icon: mobileQuickActionIcon,
+            variant: "accent" as const,
+            subItems: mobileQuickActions,
+          },
+        ]
       : []),
     ...(topPanels[2] ? [toMobileTab(topPanels[2])] : []),
     ...(!hasQuickActions && topPanels[3] ? [toMobileTab(topPanels[3])] : []),
     ...(morePanels.length > 0
-      ? [{
-          id: "__more__",
-          label: "More",
-          icon: <MenuIcon />,
-          variant: "submenu" as const,
-          active: Boolean(currentMobilePanel && morePanels.some((panel) => panel.id === currentMobilePanel.id)),
-          subItems: morePanels.map((panel) => ({
-            id: panel.id,
-            label: panel.shortTitle ?? panel.title,
-            icon: panel.icon,
-            active: currentMobilePanel?.id === panel.id,
-            onSelect: () => handleSelectMobileTab(panel.id),
-          })),
-        }]
+      ? [
+          {
+            id: "__more__",
+            label: "More",
+            icon: <MenuIcon />,
+            variant: "submenu" as const,
+            active: Boolean(
+              currentMobilePanel && morePanels.some((panel) => panel.id === currentMobilePanel.id),
+            ),
+            subItems: morePanels.map((panel) => ({
+              id: panel.id,
+              label: panel.shortTitle ?? panel.title,
+              icon: panel.icon,
+              active: currentMobilePanel?.id === panel.id,
+              onSelect: () => handleSelectMobileTab(panel.id),
+            })),
+          },
+        ]
       : []),
   ];
 
   const rootClassName =
     className ??
     (embedded
-      ? "flex h-[480px] flex-col overflow-hidden rounded-2xl border border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-bg,#f3eee9)] lg:h-auto lg:min-h-[420px] lg:flex-1"
-      : "flex h-dvh flex-col overflow-hidden bg-[var(--rtw-bg,#f3eee9)]");
+      ? "flex h-[480px] flex-col overflow-hidden rounded-2xl border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-bg,#f1f4f9)] lg:h-auto lg:min-h-[420px] lg:flex-1"
+      : "flex h-dvh flex-col overflow-hidden bg-[var(--rtw-bg,#f1f4f9)]");
 
   return (
-    <div ref={rootRef} className={rootClassName}>
-      {isDesktop && (
+    <div
+      ref={rootRef}
+      data-rtw-resizing={isResizing ? "true" : undefined}
+      className={rootClassName}
+    >
+      {isDesktop !== null && (
         <WorkspaceTopBar
           isDesktop={isDesktop}
           allPanels={panels}
@@ -594,6 +719,7 @@ export function TilingWorkspace<Id extends string = string>({
           mobileActivePanel={currentMobilePanel}
           layoutSignature={layoutSignature}
           isDropActive={dragOverTarget === "topbar"}
+          isDraggingPanel={Boolean(draggedId)}
           presets={presets}
           renderTooltip={renderTooltip}
           renderTopBarActions={renderTopBarActions}
@@ -603,7 +729,8 @@ export function TilingWorkspace<Id extends string = string>({
             event.preventDefault();
             setDragOverTarget("topbar");
           }}
-          onDragLeave={() => {
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
             if (dragOverTarget === "topbar") setDragOverTarget(null);
           }}
           onDrop={(event) => {
@@ -615,9 +742,7 @@ export function TilingWorkspace<Id extends string = string>({
           onRestore={restorePanel}
           onCloseMobilePanel={(id) => minimizePanel(id, true)}
           onApplyLayout={applyLayoutPreset}
-          onSaveAsDefault={
-            onSaveAsDefault ? () => onSaveAsDefault(layout.tree) : undefined
-          }
+          onSaveAsDefault={onSaveAsDefault ? () => onSaveAsDefault(layout.tree) : undefined}
           onResetLayout={handleResetLayout}
         />
       )}
@@ -626,15 +751,22 @@ export function TilingWorkspace<Id extends string = string>({
         <WorkspaceBodySkeleton />
       ) : isDesktop ? (
         activePanels.length === 0 ? (
-          <div className="m-4 flex flex-1 items-center justify-center rounded-[var(--rtw-radius-panel,0.75rem)] border border-dashed border-[var(--rtw-border-dashed,#d8cec7)] bg-[var(--rtw-surface,#fffdfb)] p-8 text-center">
-            <p className="text-sm font-medium text-[var(--rtw-text-subtle,#71655f)]">
-              Choose a panel from the top bar to restore it
+          <div className="m-4 flex flex-1 flex-col items-center justify-center gap-3 rounded-[var(--rtw-radius-panel,0.875rem)] border border-dashed border-[var(--rtw-border-dashed,#b9c5d6)] bg-[var(--rtw-surface,#ffffff)] p-8 text-center">
+            <p className="text-sm font-medium text-[var(--rtw-text-muted,#475569)]">
+              All panels are docked in the top bar
             </p>
+            <button
+              type="button"
+              onClick={handleResetLayout}
+              className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[var(--rtw-accent,#6366f1)] px-4 text-xs font-semibold text-[var(--rtw-accent-foreground,#ffffff)] transition-opacity hover:opacity-90"
+            >
+              Restore default layout
+            </button>
           </div>
         ) : (
           <div
             ref={containerRef}
-            className="flex min-h-0 flex-1 overflow-auto bg-[var(--rtw-bg,#f3eee9)] p-2"
+            className="flex min-h-0 flex-1 overflow-hidden bg-[var(--rtw-bg,#f1f4f9)] p-2.5"
           >
             {layout.tree && (
               <WorkspaceLayoutNodeView
@@ -647,6 +779,8 @@ export function TilingWorkspace<Id extends string = string>({
                 focusedPanelId={focusedPanelId}
                 draggedId={draggedId}
                 dragOverTarget={dragOverTarget && dragOverTarget !== "topbar" ? dragOverTarget : null}
+                activeDividerKey={activeDividerKey}
+                nearFoldTarget={nearFoldTarget}
                 renderTooltip={renderTooltip}
                 onFocusPanel={setFocusedPanelId}
                 onDragStart={setDraggedId}
@@ -659,18 +793,23 @@ export function TilingWorkspace<Id extends string = string>({
                   event.preventDefault();
                   const position = getDropPosition(event);
                   setDragOverTarget((previous) =>
-                    previous && previous !== "topbar" &&
-                    previous.panelId === panelId && previous.position === position
+                    previous &&
+                    previous !== "topbar" &&
+                    previous.panelId === panelId &&
+                    previous.position === position
                       ? previous
                       : { panelId, position },
                   );
                 }}
-                onPanelDragLeave={(panelId) => {
+                onPanelDragLeave={(event, panelId) => {
+                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
                   if (
                     dragOverTarget &&
                     dragOverTarget !== "topbar" &&
                     dragOverTarget.panelId === panelId
-                  ) setDragOverTarget(null);
+                  ) {
+                    setDragOverTarget(null);
+                  }
                 }}
                 onPanelDrop={(event, panelId) => {
                   event.preventDefault();
@@ -682,6 +821,8 @@ export function TilingWorkspace<Id extends string = string>({
                 onMaximize={toggleMaximize}
                 onMinimize={minimizePanel}
                 onResizeStart={handleResizeStart}
+                onEqualize={handleEqualize}
+                onKeyboardResize={handleKeyboardResize}
               />
             )}
           </div>
@@ -690,16 +831,20 @@ export function TilingWorkspace<Id extends string = string>({
         <>
           {!currentMobilePanel ? (
             <div
-              className={`flex flex-1 items-center justify-center rounded-[var(--rtw-radius-panel,0.75rem)] border border-dashed border-[var(--rtw-border-dashed,#d8cec7)] bg-[var(--rtw-surface,#fffdfb)] p-6 text-center ${
-                embedded ? "m-3" : "m-3 mb-[68px]"
+              className={`flex flex-1 flex-col items-center justify-center gap-3 rounded-[var(--rtw-radius-panel,0.875rem)] border border-dashed border-[var(--rtw-border-dashed,#b9c5d6)] bg-[var(--rtw-surface,#ffffff)] p-6 text-center ${
+                embedded ? "m-3" : "m-3 mb-[72px]"
               }`}
             >
-              <p className="text-sm font-medium text-[var(--rtw-text-subtle,#71655f)]">
-                Choose a panel from below
+              <p className="text-sm font-medium text-[var(--rtw-text-subtle,#64748b)]">
+                Choose a panel from the bottom bar
               </p>
             </div>
           ) : (
-            <div className={`flex-1 overflow-y-auto bg-[var(--rtw-surface,#fffdfb)] ${embedded ? "pb-0" : "pb-[60px]"}`}>
+            <div
+              className={`flex-1 overflow-y-auto bg-[var(--rtw-surface,#ffffff)] ${
+                embedded ? "pb-0" : "pb-[60px]"
+              }`}
+            >
               {activePanels.map((panel) => (
                 <div
                   key={panel.id}
@@ -720,7 +865,7 @@ export function TilingWorkspace<Id extends string = string>({
               selectTab: handleSelectMobileTab,
             })
           ) : embedded ? (
-            <div className="flex shrink-0 items-center justify-around gap-1 border-t border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)] px-2 py-1.5">
+            <div className="flex shrink-0 items-center justify-around gap-1 border-t border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)] px-2 py-1.5">
               {mobileOrderedPanels.map((panel) => {
                 const isActive = currentMobilePanel?.id === panel.id;
                 return (
@@ -730,8 +875,8 @@ export function TilingWorkspace<Id extends string = string>({
                     onClick={() => handleSelectMobileTab(panel.id)}
                     className={`flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${
                       isActive
-                        ? "bg-[var(--rtw-accent,#602329)] text-[var(--rtw-accent-foreground,#ffffff)]"
-                        : "text-[var(--rtw-text-subtle,#71655f)] hover:bg-[var(--rtw-surface-subtle,#f4efe9)]"
+                        ? "bg-[var(--rtw-accent,#6366f1)] text-[var(--rtw-accent-foreground,#ffffff)]"
+                        : "text-[var(--rtw-text-subtle,#64748b)] hover:bg-[var(--rtw-surface-subtle,#edf1f7)]"
                     }`}
                   >
                     <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center">

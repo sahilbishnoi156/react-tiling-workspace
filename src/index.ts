@@ -14,9 +14,12 @@ export {
 } from "./components/MobileBottomBar";
 export { DEFAULT_WORKSPACE_SHORTCUTS, type WorkspaceShortcutDefinition } from "./shortcuts";
 export {
+  equalizeSplitAtPath,
   getPanelIds,
+  isNodeFolded,
   layoutTemplateSignature,
   layoutTreeSignature,
+  normalizeLayoutTree,
   validateLayoutTree,
 } from "./layout";
 export { useIsDesktop } from "./hooks/useIsDesktop";

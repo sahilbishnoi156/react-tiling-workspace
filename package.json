@@ -90,9 +90,11 @@
   ],
   "scripts": {
     "build": "tsdown && tsdown --config tsdown.server.config.ts && tsdown --config tsdown.components.config.ts",
-    "dev": "tsdown --watch",
+    "dev": "npm --prefix demo run dev",
+    "dev:lib": "tsdown --watch",
     "dev:server": "tsdown --config tsdown.server.config.ts --watch",
     "dev:components": "tsdown --config tsdown.components.config.ts --watch",
+    "lint": "tsc --noEmit && npm --prefix demo exec tsc -- --noEmit",
     "test": "npm run build && node --test",
     "typecheck": "tsc --noEmit",
     "demo:dev": "npm --prefix demo run dev",
