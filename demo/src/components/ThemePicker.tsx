@@ -236,7 +236,7 @@ export function ThemePicker({ activeTheme, onSelectTheme }: ThemePickerProps) {
         <div
           role="listbox"
           aria-label="Workspace themes"
-          className="rtw-animate-modal absolute right-0 top-10 z-50 w-[332px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) p-3.5 shadow-[var(--rtw-shadow-dialog)]"
+          className="rtw-animate-modal absolute right-0 top-10 z-50 w-[308px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) p-3.5 shadow-[var(--rtw-shadow-dialog)] sm:w-[336px]"
         >
           <div className="mb-3 flex items-center justify-between">
             <div>

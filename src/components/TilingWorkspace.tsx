@@ -152,7 +152,13 @@ export function TilingWorkspace<Id extends string = string>({
   className,
 }: TilingWorkspaceProps<Id>) {
   const panelMap = useMemo(() => new Map(panels.map((panel) => [panel.id, panel])), [panels]);
-  const knownIds = useMemo(() => new Set(panelMap.keys()), [panelMap]);
+  const knownIdsKey = panels.map((panel) => panel.id).join("\0");
+  const knownIds = useMemo(
+    () => new Set(knownIdsKey ? (knownIdsKey.split("\0") as Id[]) : []),
+    [knownIdsKey],
+  );
+  const knownIdsRef = useRef(knownIds);
+  knownIdsRef.current = knownIds;
   const defaultState = useMemo(
     () => getDefaultState(panels, panelMap, defaultLayout),
     [panels, panelMap, defaultLayout],
@@ -180,8 +186,12 @@ export function TilingWorkspace<Id extends string = string>({
   const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<ResizeState | null>(null);
+  const hydratedStorageKeyRef = useRef<string | null>(null);
   const latestLayoutRef = useRef<WorkspaceLayoutState<Id>>(layout);
   latestLayoutRef.current = layout;
+  const onLayoutChangeRef = useRef(onLayoutChange);
+  onLayoutChangeRef.current = onLayoutChange;
+  const isControlled = controlledLayout !== undefined;
 
   const isDesktop = useIsDesktop(breakpointPx);
 
@@ -204,45 +214,46 @@ export function TilingWorkspace<Id extends string = string>({
         | ((previous: WorkspaceLayoutState<Id>) => WorkspaceLayoutState<Id>),
       options?: { skipPersist?: boolean },
     ) => {
-      const commit = (previous: WorkspaceLayoutState<Id>) => {
-        const next = typeof updater === "function" ? updater(previous) : updater;
-        if (next.tree && !validateLayoutTree(next.tree, knownIds)) return previous;
-        latestLayoutRef.current = next;
-        if (!options?.skipPersist) {
-          persistLayout(next);
-        }
-        onLayoutChange?.(next);
-        return next;
-      };
-      if (controlledLayout !== undefined) {
-        commit(layout);
-      } else {
-        setUncontrolledLayout(commit);
+      const previous = latestLayoutRef.current;
+      const next = typeof updater === "function" ? updater(previous) : updater;
+      if (next === previous) return;
+      if (next.tree && !validateLayoutTree(next.tree, knownIdsRef.current)) return;
+      latestLayoutRef.current = next;
+      if (!isControlled) {
+        setUncontrolledLayout(next);
       }
+      if (!options?.skipPersist) {
+        persistLayout(next);
+      }
+      onLayoutChangeRef.current?.(next);
     },
-    [controlledLayout, knownIds, layout, onLayoutChange, persistLayout],
+    [isControlled, persistLayout],
   );
 
   useEffect(() => {
-    if (controlledLayout !== undefined || !storageKey) return;
+    if (isControlled || !storageKey) return;
+    if (hydratedStorageKeyRef.current === storageKey) return;
+    hydratedStorageKeyRef.current = storageKey;
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<WorkspaceLayoutState<Id>>;
-      if (parsed.tree === null || validateLayoutTree(parsed.tree, knownIds)) {
+      if (parsed.tree === null || validateLayoutTree(parsed.tree, knownIdsRef.current)) {
         const tree = parsed.tree ?? null;
         const ids = getPanelIds(tree);
-        setUncontrolledLayout({
+        const restored: WorkspaceLayoutState<Id> = {
           tree,
           folds: parsed.folds ?? {},
           maximizedId: parsed.maximizedId && ids.includes(parsed.maximizedId) ? parsed.maximizedId : null,
-        });
+        };
+        latestLayoutRef.current = restored;
+        setUncontrolledLayout(restored);
         setMobileTab(ids[0] ?? null);
       }
     } catch {
       // Ignore malformed persisted layouts.
     }
-  }, [controlledLayout, knownIds, storageKey]);
+  }, [isControlled, storageKey]);
 
   useEffect(() => {
     function handlePointerMove(event: PointerEvent) {
@@ -506,6 +517,7 @@ export function TilingWorkspace<Id extends string = string>({
 
   const applyLayoutPreset = useCallback(
     (template: WorkspaceLayoutTemplate) => {
+      let nextFirstId: Id | null = null;
       updateLayout((previous) => {
         const currentOpenIds = getPanelIds(previous.tree);
         const orderedIds = [
@@ -514,9 +526,10 @@ export function TilingWorkspace<Id extends string = string>({
         ];
         const tree = instantiateLayoutTemplate(template, orderedIds);
         if (tree && !validateLayoutTree(tree, knownIds)) return previous;
-        setMobileTab(getPanelIds(tree)[0] ?? null);
+        nextFirstId = getPanelIds(tree)[0] ?? null;
         return { tree, folds: {}, maximizedId: null };
       });
+      setMobileTab(nextFirstId);
     },
     [knownIds, panels, updateLayout],
   );

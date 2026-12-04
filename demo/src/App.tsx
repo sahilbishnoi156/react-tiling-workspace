@@ -256,26 +256,24 @@ export default function App() {
 
   const toggleTask = useCallback(
     (id: number) => {
+      const target = tasks.find((item) => item.id === id);
+      if (!target) return;
       setTasks((previous) =>
-        previous.map((item) => {
-          if (item.id !== id) return item;
-          recordActivity(`${item.done ? "Reopened" : "Completed"} task: ${item.title}`);
-          return { ...item, done: !item.done };
-        }),
+        previous.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
       );
+      recordActivity(`${target.done ? "Reopened" : "Completed"} task: ${target.title}`);
     },
-    [recordActivity],
+    [recordActivity, tasks],
   );
 
   const deleteTask = useCallback(
     (id: number) => {
-      setTasks((previous) => {
-        const target = previous.find((item) => item.id === id);
-        if (target) recordActivity(`Removed task: ${target.title}`);
-        return previous.filter((item) => item.id !== id);
-      });
+      const target = tasks.find((item) => item.id === id);
+      if (!target) return;
+      setTasks((previous) => previous.filter((item) => item.id !== id));
+      recordActivity(`Removed task: ${target.title}`);
     },
-    [recordActivity],
+    [recordActivity, tasks],
   );
 
   const panels: WorkspacePanelDef<DemoPanelId>[] = [

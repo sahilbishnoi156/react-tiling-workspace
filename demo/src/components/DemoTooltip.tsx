@@ -41,6 +41,7 @@ export function DemoTooltip({ label, shortcut, side = "bottom", children }: Tool
       className="demo-tooltip-wrap"
       onMouseEnter={openTooltip}
       onMouseLeave={closeTooltip}
+      onPointerDown={closeTooltip}
       onFocus={openTooltip}
       onBlur={closeTooltip}
     >

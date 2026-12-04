@@ -75,7 +75,7 @@ export function TasksPanel({
           <button
             type="submit"
             disabled={!taskDraft.trim()}
-            className="h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-(--rtw-accent) px-3.5 text-xs font-semibold text-(--rtw-accent-foreground) transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-lg bg-(--rtw-accent) px-3.5 text-xs font-semibold text-(--rtw-accent-foreground) transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:bg-(--rtw-surface-subtle) disabled:text-(--rtw-text-faint)"
           >
             Add
           </button>
@@ -354,9 +354,9 @@ export function MetricsPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col divide-y divide-(--rtw-border-muted) overflow-auto">
       {/* Completion ring & headline */}
-      <div className="flex items-center gap-4 p-4">
-        <div className="relative flex size-16 shrink-0 items-center justify-center">
-          <svg className="size-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+      <div className="flex items-center gap-3.5 px-4 py-3">
+        <div className="relative flex size-14 shrink-0 items-center justify-center">
+          <svg className="size-14 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
             <circle
               cx="32"
               cy="32"
@@ -378,7 +378,7 @@ export function MetricsPanel({
               className="transition-[stroke-dashoffset] duration-300 ease-out"
             />
           </svg>
-          <span className="absolute font-mono text-xs font-semibold tabular-nums text-(--rtw-text-strong)">
+          <span className="absolute font-mono text-[11px] font-semibold tabular-nums text-(--rtw-text-strong)">
             {completionPercent}%
           </span>
         </div>
@@ -399,9 +399,9 @@ export function MetricsPanel({
           { label: "Split depth", value: `${currentSplitDepth} / 4` },
           { label: "Folded rails", value: String(foldedCount) },
         ].map((metric) => (
-          <div key={metric.label} className="px-4 py-3">
+          <div key={metric.label} className="px-4 py-2.5">
             <div className="text-[11px] text-(--rtw-text-subtle)">{metric.label}</div>
-            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-(--rtw-text-strong)">
+            <div className="mt-0.5 font-mono text-sm font-semibold tabular-nums text-(--rtw-text-strong)">
               {metric.value}
             </div>
           </div>
@@ -409,8 +409,8 @@ export function MetricsPanel({
       </div>
 
       {/* Interactive 7-day cadence chart */}
-      <div className="p-4">
-        <div className="mb-3 flex items-center justify-between text-[11px]">
+      <div className="px-4 py-3">
+        <div className="mb-2.5 flex items-center justify-between text-[11px]">
           <span className="font-medium text-(--rtw-text-muted)">Weekly Focus Index</span>
           <span className="font-mono tabular-nums text-(--rtw-accent)">
             {hoveredDay
@@ -418,7 +418,7 @@ export function MetricsPanel({
               : "Avg 68 pts"}
           </span>
         </div>
-        <div className="flex h-20 items-end gap-2">
+        <div className="flex h-16 items-end gap-2">
           {VELOCITY_SERIES.map((bar) => {
             const active = hoveredDay === bar.day;
             return (
