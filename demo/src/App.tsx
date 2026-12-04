@@ -298,6 +298,86 @@ export default function App() {
       ),
     },
     {
+      id: "tasks2",
+      title: "Tasks2",
+      icon: <TasksIcon className="size-3.5" />,
+      defaultOpen: true,
+      content: (
+        <TasksPanel
+          tasks={tasks}
+          taskDraft={taskDraft}
+          taskPriority={taskPriority}
+          taskFilter={taskFilter}
+          onDraftChange={setTaskDraft}
+          onPriorityChange={setTaskPriority}
+          onFilterChange={setTaskFilter}
+          onAddTask={() => addTask()}
+          onToggleTask={toggleTask}
+          onDeleteTask={deleteTask}
+        />
+      ),
+    },
+    {
+      id: "tasks3",
+      title: "Tasks3",
+      icon: <TasksIcon className="size-3.5" />,
+      defaultOpen: true,
+      content: (
+        <TasksPanel
+          tasks={tasks}
+          taskDraft={taskDraft}
+          taskPriority={taskPriority}
+          taskFilter={taskFilter}
+          onDraftChange={setTaskDraft}
+          onPriorityChange={setTaskPriority}
+          onFilterChange={setTaskFilter}
+          onAddTask={() => addTask()}
+          onToggleTask={toggleTask}
+          onDeleteTask={deleteTask}
+        />
+      ),
+    },
+    {
+      id: "tasks4",
+      title: "Tasks4",
+      icon: <TasksIcon className="size-3.5" />,
+      defaultOpen: true,
+      content: (
+        <TasksPanel
+          tasks={tasks}
+          taskDraft={taskDraft}
+          taskPriority={taskPriority}
+          taskFilter={taskFilter}
+          onDraftChange={setTaskDraft}
+          onPriorityChange={setTaskPriority}
+          onFilterChange={setTaskFilter}
+          onAddTask={() => addTask()}
+          onToggleTask={toggleTask}
+          onDeleteTask={deleteTask}
+        />
+      ),
+    },
+    {
+      id: "tasks5",
+      title: "Tasks5",
+      icon: <TasksIcon className="size-3.5" />,
+      defaultOpen: true,
+      content: (
+        <TasksPanel
+          tasks={tasks}
+          taskDraft={taskDraft}
+          taskPriority={taskPriority}
+          taskFilter={taskFilter}
+          onDraftChange={setTaskDraft}
+          onPriorityChange={setTaskPriority}
+          onFilterChange={setTaskFilter}
+          onAddTask={() => addTask()}
+          onToggleTask={toggleTask}
+          onDeleteTask={deleteTask}
+        />
+      ),
+    },
+    {
       id: "notes",
       title: "Scratchpad",
       shortTitle: "Notes",

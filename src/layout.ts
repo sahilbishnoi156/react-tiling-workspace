@@ -8,6 +8,8 @@ export const MAX_WORKSPACE_SPLIT_DEPTH = 4;
 
 export const HORIZONTAL_FOLD_SNAP_PX = 96;
 export const VERTICAL_FOLD_SNAP_PX = 76;
+export const HORIZONTAL_FOLDED_RAIL_PX = 46;
+export const VERTICAL_FOLDED_BAR_PX = 44;
 export const HORIZONTAL_UNFOLD_THRESHOLD_PX = 128;
 export const VERTICAL_UNFOLD_THRESHOLD_PX = 104;
 export const HORIZONTAL_MIN_OPEN_PX = 120;
@@ -320,7 +322,6 @@ export function setSplitPairWeightsAtPath<Id extends string>(
 
 export type ComputeResizeStepParams<Id extends string> = {
   tree: WorkspaceLayoutNode<Id>;
-  healthyPairWeights: [number, number];
   folds: Partial<Record<Id, FoldState>>;
   path: number[];
   index: number;
@@ -340,12 +341,11 @@ export type ComputeResizeStepResult<Id extends string> = {
 /**
  * Computes the next split tree and fold map for a single divider drag frame.
  * Supports recursive subtrees (folding all panels inside a nested column/row),
- * hysteresis when dragging a folded panel back open, and restores healthy
- * pre-fold weights so unfolding never snaps back to a crushed sliver.
+ * hysteresis when dragging a folded panel back open, and preserves the fold-point
+ * proportions so unaffected siblings do not jump when a panel folds.
  */
 export function computeResizeStep<Id extends string>({
   tree,
-  healthyPairWeights,
   folds,
   path,
   index,
@@ -376,72 +376,74 @@ export function computeResizeStep<Id extends string>({
 
   const firstFolded = isNodeFolded(first, folds);
   const secondFolded = isNodeFolded(second, folds);
+  const pairFirstWeight = split.sizes?.[index] ?? 1;
+  const pairSecondWeight = split.sizes?.[index + 1] ?? 1;
+  const pairTotalWeight = pairFirstWeight + pairSecondWeight;
+  const foldedSizePx =
+    direction === "horizontal" ? HORIZONTAL_FOLDED_RAIL_PX : VERTICAL_FOLDED_BAR_PX;
 
-  // If first is currently folded, require dragging past unfoldThreshold to reopen it.
-  if (firstFolded) {
-    if (rawFirstPx >= unfoldThreshold) {
-      const nextFolds = setNodeFoldState(first, folds, "open");
-      const openFirst = Math.max(minOpenPx, rawFirstPx);
-      const openSecond = Math.max(minOpenPx, totalPx - openFirst);
-      return {
-        tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
-        folds: nextFolds,
-        nearFoldSide: null,
-        snappedSide: null,
-      };
-    }
-    return { tree, folds, nearFoldSide: null, snappedSide: "first" };
+  const foldChild = (side: "first" | "second"): ComputeResizeStepResult<Id> => {
+    const foldedChild = side === "first" ? first : second;
+    const nextFolds = setNodeFoldState(foldedChild, folds, "folded");
+    const safeFirstPx = Math.max(0, Math.min(totalPx, rawFirstPx));
+    const safeSecondPx = totalPx - safeFirstPx;
+    const foldedWeight =
+      pairTotalWeight * ((side === "first" ? safeFirstPx : safeSecondPx) / totalPx);
+    const expandedNeighborWeight = pairTotalWeight * ((totalPx - foldedSizePx) / totalPx);
+
+    return {
+      tree: setSplitPairWeightsAtPath(
+        tree,
+        path,
+        index,
+        side === "first" ? foldedWeight : expandedNeighborWeight,
+        side === "second" ? foldedWeight : expandedNeighborWeight,
+      ),
+      folds: nextFolds,
+      nearFoldSide: null,
+      snappedSide: side,
+    };
+  };
+
+  // Check both sides before snapping either one: both siblings may be folded.
+  if (firstFolded && rawFirstPx >= unfoldThreshold) {
+    const nextFolds = setNodeFoldState(first, folds, "open");
+    const openFirst = Math.max(minOpenPx, rawFirstPx);
+    const openSecond = Math.max(minOpenPx, totalPx - openFirst);
+    return {
+      tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
+      folds: nextFolds,
+      nearFoldSide: null,
+      snappedSide: null,
+    };
   }
 
-  // If second is currently folded, require dragging past unfoldThreshold to reopen it.
+  if (secondFolded && rawSecondPx >= unfoldThreshold) {
+    const nextFolds = setNodeFoldState(second, folds, "open");
+    const openSecond = Math.max(minOpenPx, rawSecondPx);
+    const openFirst = Math.max(minOpenPx, totalPx - openSecond);
+    return {
+      tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
+      folds: nextFolds,
+      nearFoldSide: null,
+      snappedSide: null,
+    };
+  }
+
+  if (firstFolded) {
+    return { tree, folds, nearFoldSide: null, snappedSide: "first" };
+  }
   if (secondFolded) {
-    if (rawSecondPx >= unfoldThreshold) {
-      const nextFolds = setNodeFoldState(second, folds, "open");
-      const openSecond = Math.max(minOpenPx, rawSecondPx);
-      const openFirst = Math.max(minOpenPx, totalPx - openSecond);
-      return {
-        tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
-        folds: nextFolds,
-        nearFoldSide: null,
-        snappedSide: null,
-      };
-    }
     return { tree, folds, nearFoldSide: null, snappedSide: "second" };
   }
 
   // Both children are open: check snap-fold thresholds (works for leaf panels AND nested splits!)
   if (rawFirstPx <= snapThreshold && totalPx > snapThreshold * 1.6) {
-    const nextFolds = setNodeFoldState(first, folds, "folded");
-    const restoredTree = setSplitPairWeightsAtPath(
-      tree,
-      path,
-      index,
-      healthyPairWeights[0],
-      healthyPairWeights[1],
-    );
-    return {
-      tree: restoredTree,
-      folds: nextFolds,
-      nearFoldSide: null,
-      snappedSide: "first",
-    };
+    return foldChild("first");
   }
 
   if (rawSecondPx <= snapThreshold && totalPx > snapThreshold * 1.6) {
-    const nextFolds = setNodeFoldState(second, folds, "folded");
-    const restoredTree = setSplitPairWeightsAtPath(
-      tree,
-      path,
-      index,
-      healthyPairWeights[0],
-      healthyPairWeights[1],
-    );
-    return {
-      tree: restoredTree,
-      folds: nextFolds,
-      nearFoldSide: null,
-      snappedSide: "second",
-    };
+    return foldChild("second");
   }
 
   // Normal live resize while open

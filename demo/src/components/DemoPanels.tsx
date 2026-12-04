@@ -1,7 +1,8 @@
 import { useState, type RefObject } from "react";
 import type { WorkspaceCommands } from "react-tiling-workspace";
 
-export type DemoPanelId = "tasks" | "notes" | "metrics" | "activity" | "roadmap";
+export type DemoPanelId = "tasks" | "notes" | "metrics" | "activity" | "roadmap" | "tasks2" | "tasks3" | "tasks4" 
+ | "tasks5";
 
 export type DemoTask = {
   id: number;

@@ -12,7 +12,7 @@ import {
   splitDepth,
   VERTICAL_FOLD_SNAP_PX,
   VERTICAL_UNFOLD_THRESHOLD_PX,
-} from "../src/layout";
+} from "../src/layout.ts";
 import type { WorkspaceLayoutNode } from "../src/types";
 
 test("normalizeLayoutTree flattens nested same-direction splits and preserves proportional sizes", () => {
@@ -82,7 +82,7 @@ test("isNodeFolded recursively reports folded state for nested splits", () => {
   });
 });
 
-test("computeResizeStep snap-folds a horizontal panel and preserves healthy pre-fold weight", () => {
+test("computeResizeStep snap-folds a horizontal panel and preserves fold-point proportions", () => {
   const tree: WorkspaceLayoutNode<string> = {
     type: "split",
     direction: "horizontal",
@@ -95,7 +95,6 @@ test("computeResizeStep snap-folds a horizontal panel and preserves healthy pre-
 
   const result = computeResizeStep({
     tree,
-    healthyPairWeights: [1, 1],
     folds: {},
     path: [],
     index: 0,
@@ -107,8 +106,72 @@ test("computeResizeStep snap-folds a horizontal panel and preserves healthy pre-
 
   assert.equal(result.snappedSide, "first");
   assert.equal(result.folds.tasks, "folded");
-  assert.equal(result.tree.type, "split");
-  assert.deepEqual(result.tree.sizes, [1, 1]);
+  assert.ok(result.tree.type === "split");
+  assert.ok(result.tree.sizes);
+  assert.ok(Math.abs(result.tree.sizes[0] - 0.215) < 1e-8);
+  assert.ok(Math.abs(result.tree.sizes[1] - 1.885) < 1e-8);
+});
+
+test("computeResizeStep keeps the dragged-side neighbor enlarged when folding the middle panel", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [1, 1, 1],
+    children: [
+      { type: "panel", id: "tasks" },
+      { type: "panel", id: "notes" },
+      { type: "panel", id: "activity" },
+    ],
+  };
+
+  const result = computeResizeStep({
+    tree,
+    folds: {},
+    path: [],
+    index: 0,
+    direction: "horizontal",
+    startFirstPx: 387,
+    startSecondPx: 387,
+    deltaPx: 315,
+  });
+
+  assert.equal(result.snappedSide, "second");
+  assert.equal(result.folds.notes, "folded");
+  assert.ok(result.tree.type === "split");
+  assert.ok(result.tree.sizes);
+  assert.ok(result.tree.sizes[0] > result.tree.sizes[2]);
+  assert.equal(result.tree.sizes[2], 1);
+});
+
+test("computeResizeStep keeps the left neighbor unchanged when folding the middle panel from its other side", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [1, 1, 1],
+    children: [
+      { type: "panel", id: "tasks" },
+      { type: "panel", id: "notes" },
+      { type: "panel", id: "activity" },
+    ],
+  };
+
+  const result = computeResizeStep({
+    tree,
+    folds: {},
+    path: [],
+    index: 1,
+    direction: "horizontal",
+    startFirstPx: 387,
+    startSecondPx: 387,
+    deltaPx: -315,
+  });
+
+  assert.equal(result.snappedSide, "first");
+  assert.equal(result.folds.notes, "folded");
+  assert.ok(result.tree.type === "split");
+  assert.ok(result.tree.sizes);
+  assert.equal(result.tree.sizes[0], 1);
+  assert.ok(result.tree.sizes[2] > result.tree.sizes[0]);
 });
 
 test("computeResizeStep folds an entire nested split column when reduced below horizontal snap threshold", () => {
@@ -132,7 +195,6 @@ test("computeResizeStep folds an entire nested split column when reduced below h
 
   const result = computeResizeStep({
     tree,
-    healthyPairWeights: [1, 1],
     folds: {},
     path: [],
     index: 0,
@@ -161,7 +223,6 @@ test("computeResizeStep snap-folds and unfolds vertical panels with hysteresis",
 
   const folded = computeResizeStep({
     tree,
-    healthyPairWeights: [1, 1],
     folds: {},
     path: [],
     index: 0,
@@ -176,7 +237,6 @@ test("computeResizeStep snap-folds and unfolds vertical panels with hysteresis",
 
   const stillFolded = computeResizeStep({
     tree: folded.tree,
-    healthyPairWeights: [1, 1],
     folds: folded.folds,
     path: [],
     index: 0,
@@ -189,7 +249,6 @@ test("computeResizeStep snap-folds and unfolds vertical panels with hysteresis",
 
   const reopened = computeResizeStep({
     tree: folded.tree,
-    healthyPairWeights: [1, 1],
     folds: folded.folds,
     path: [],
     index: 0,
@@ -215,7 +274,6 @@ test("computeResizeStep drags a folded horizontal panel back open past hysteresi
 
   const reopened = computeResizeStep({
     tree,
-    healthyPairWeights: [1, 1],
     folds: { tasks: "folded" },
     path: [],
     index: 0,
@@ -225,6 +283,62 @@ test("computeResizeStep drags a folded horizontal panel back open past hysteresi
     deltaPx: HORIZONTAL_UNFOLD_THRESHOLD_PX,
   });
   assert.equal(reopened.folds.tasks, "open");
+});
+
+test("computeResizeStep unfolds the second folded horizontal sibling", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [1, 1, 1],
+    children: [
+      { type: "panel", id: "tasks" },
+      { type: "panel", id: "notes" },
+      { type: "panel", id: "activity" },
+    ],
+  };
+
+  const reopened = computeResizeStep({
+    tree,
+    folds: { tasks: "folded", notes: "folded" },
+    path: [],
+    index: 0,
+    direction: "horizontal",
+    startFirstPx: 46,
+    startSecondPx: 46,
+    deltaPx: -HORIZONTAL_UNFOLD_THRESHOLD_PX,
+  });
+
+  assert.equal(reopened.folds.tasks, "folded");
+  assert.equal(reopened.folds.notes, "open");
+  assert.equal(reopened.snappedSide, null);
+});
+
+test("computeResizeStep unfolds the second folded vertical sibling", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "vertical",
+    sizes: [1, 1, 1],
+    children: [
+      { type: "panel", id: "notes" },
+      { type: "panel", id: "metrics" },
+      { type: "panel", id: "activity" },
+    ],
+  };
+
+  const reopened = computeResizeStep({
+    tree,
+    folds: { notes: "folded", metrics: "folded" },
+    path: [],
+    index: 0,
+    direction: "vertical",
+    startFirstPx: 44,
+    startSecondPx: 44,
+    deltaPx: -VERTICAL_UNFOLD_THRESHOLD_PX,
+  });
+
+  assert.equal(reopened.folds.notes, "folded");
+  assert.equal(reopened.folds.metrics, "open");
+  assert.equal(reopened.snappedSide, null);
 });
 
 test("equalizeSplitAtPath splits adjacent pair weights 50/50", () => {

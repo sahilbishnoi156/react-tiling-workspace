@@ -61,7 +61,6 @@ type ResizeState = {
   startY: number;
   startFirstPx: number;
   startSecondPx: number;
-  healthyPairWeights: [number, number];
 };
 
 const DEFAULT_STORAGE_KEY = "react-tiling-workspace.layout.v2";
@@ -271,7 +270,6 @@ export function TilingWorkspace<Id extends string = string>({
           if (!previous.tree) return previous;
           const result = computeResizeStep({
             tree: previous.tree,
-            healthyPairWeights: resize.healthyPairWeights,
             folds: previous.folds,
             path: resize.path,
             index: resize.index,
@@ -355,13 +353,6 @@ export function TilingWorkspace<Id extends string = string>({
       const second = childElements[index + 1]?.getBoundingClientRect();
       if (!first || !second) return;
 
-      const currentTree = latestLayoutRef.current.tree;
-      const splitNode = currentTree ? getSplitAtPath(currentTree, path) : null;
-      const w0 =
-        splitNode?.type === "split" ? Math.max(0.35, splitNode.sizes?.[index] ?? 1) : 1;
-      const w1 =
-        splitNode?.type === "split" ? Math.max(0.35, splitNode.sizes?.[index + 1] ?? 1) : 1;
-
       resizeRef.current = {
         path,
         pathKey,
@@ -371,7 +362,6 @@ export function TilingWorkspace<Id extends string = string>({
         startY: event.clientY,
         startFirstPx: direction === "horizontal" ? first.width : first.height,
         startSecondPx: direction === "horizontal" ? second.width : second.height,
-        healthyPairWeights: [w0, w1],
       };
 
       setIsResizing(true);
