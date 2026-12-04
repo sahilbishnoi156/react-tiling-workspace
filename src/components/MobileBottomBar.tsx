@@ -2,18 +2,18 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useId,
   useRef,
   useState,
   type MouseEvent,
   type ReactNode,
 } from "react";
-import type { WorkspaceIcon } from "../types";
 import { CloseIcon, LoaderIcon, MenuIcon } from "./icons";
 
 export type MobileBottomBarSubItem = {
   id: string;
   label: string;
-  icon: WorkspaceIcon;
+  icon: ReactNode;
   active?: boolean;
   onSelect: () => void;
 };
@@ -22,7 +22,7 @@ export type MobileBottomBarItem<T extends string = string> = {
   id: T;
   label: string;
   renderLabel?: () => ReactNode;
-  icon: WorkspaceIcon;
+  icon: ReactNode;
   variant?: "tab" | "action" | "submenu" | "accent";
   active?: boolean;
   loading?: boolean;
@@ -100,6 +100,11 @@ export function MobileBottomBar<T extends string = string>({
 }: MobileBottomBarProps<T>) {
   const navRef = useRef<HTMLElement>(null);
   const timersRef = useRef<number[]>([]);
+  const animationFramesRef = useRef<number[]>([]);
+  const transitionIdRef = useRef(0);
+  const menuPhaseRef = useRef<"closed" | "opening" | "open" | "closing">("closed");
+  const submenuTriggerRef = useRef<HTMLElement | null>(null);
+  const submenuId = useId();
   const [mountedMenuId, setMountedMenuId] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isTriggerVisualOpen, setIsTriggerVisualOpen] = useState(false);
@@ -119,7 +124,7 @@ export function MobileBottomBar<T extends string = string>({
     ? {
         id: "__overflow__" as T,
         label: "More",
-        icon: MenuIcon,
+        icon: <MenuIcon />,
         variant: "submenu",
         active: overflowItems.some((item) => activeId === item.id || item.active),
         subItems: overflowItems.map((item) => ({
@@ -139,44 +144,87 @@ export function MobileBottomBar<T extends string = string>({
     ? [...rawVisible, overflowMoreItem].slice(0, 5)
     : rawVisible.slice(0, 5);
 
-  const activeMenuItem = renderedItems.find((item) => item.id === mountedMenuId) ?? null;
+  const activeMenuItem =
+    [...renderedItems, ...(centerSlot ? [centerSlot] : [])].find((item) => item.id === mountedMenuId) ??
+    null;
 
   const clearTimers = useCallback(() => {
+    transitionIdRef.current += 1;
     for (const id of timersRef.current) {
       window.clearTimeout(id);
     }
     timersRef.current = [];
+    for (const id of animationFramesRef.current) {
+      window.cancelAnimationFrame(id);
+    }
+    animationFramesRef.current = [];
   }, []);
 
   useEffect(() => () => clearTimers(), [clearTimers]);
 
   const prefersReducedMotion = useCallback(() => {
-    if (typeof window === "undefined") return false;
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
   }, []);
 
-  const closeMorphMenu = useCallback(() => {
-    clearTimers();
-    setIsOpen(false);
+  const finishClosing = useCallback(() => {
+    menuPhaseRef.current = "closed";
+    setIsTriggerVisualOpen(false);
+    setMountedMenuId(null);
+    submenuTriggerRef.current = null;
+  }, []);
 
-    if (prefersReducedMotion()) {
-      setIsTriggerVisualOpen(false);
-      setMountedMenuId(null);
-      return;
-    }
+  const closeMorphMenu = useCallback(
+    (restoreFocus = false) => {
+      if (menuPhaseRef.current === "closed" || menuPhaseRef.current === "closing") {
+        if (restoreFocus && submenuTriggerRef.current?.isConnected) {
+          submenuTriggerRef.current.focus();
+        }
+        return;
+      }
 
-    const tIcon = window.setTimeout(() => {
-      setIsTriggerVisualOpen(false);
-    }, 170);
-    const tUnmount = window.setTimeout(() => {
-      setMountedMenuId(null);
-    }, 260);
-    timersRef.current.push(tIcon, tUnmount);
-  }, [clearTimers, prefersReducedMotion]);
+      clearTimers();
+      menuPhaseRef.current = "closing";
+      setIsOpen(false);
+      if (restoreFocus && submenuTriggerRef.current?.isConnected) {
+        submenuTriggerRef.current.focus();
+      } else {
+        const menu = document.getElementById(submenuId);
+        const activeElement = document.activeElement;
+        if (menu?.contains(activeElement) && activeElement instanceof HTMLElement) {
+          activeElement.blur();
+        }
+      }
+
+      if (prefersReducedMotion()) {
+        finishClosing();
+        return;
+      }
+
+      const transitionId = transitionIdRef.current;
+      const tIcon = window.setTimeout(() => {
+        if (transitionIdRef.current === transitionId) {
+          setIsTriggerVisualOpen(false);
+        }
+      }, 170);
+      const tUnmount = window.setTimeout(() => {
+        if (transitionIdRef.current === transitionId) {
+          finishClosing();
+        }
+      }, 260);
+      timersRef.current.push(tIcon, tUnmount);
+    },
+    [clearTimers, finishClosing, prefersReducedMotion, submenuId],
+  );
 
   const openMorphMenu = useCallback(
     (id: string, buttonEl: HTMLElement) => {
       clearTimers();
+      menuPhaseRef.current = "opening";
+      submenuTriggerRef.current = buttonEl;
       const nav = navRef.current;
       if (nav) {
         const navRect = nav.getBoundingClientRect();
@@ -189,25 +237,51 @@ export function MobileBottomBar<T extends string = string>({
       setIsTriggerVisualOpen(true);
 
       if (prefersReducedMotion()) {
+        menuPhaseRef.current = "open";
         setIsOpen(true);
         return;
       }
 
       setIsOpen(false);
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
+      const transitionId = transitionIdRef.current;
+      const firstFrame = window.requestAnimationFrame(() => {
+        if (transitionIdRef.current !== transitionId || menuPhaseRef.current !== "opening") return;
+        const secondFrame = window.requestAnimationFrame(() => {
+          if (transitionIdRef.current !== transitionId || menuPhaseRef.current !== "opening") return;
+          animationFramesRef.current = [];
+          menuPhaseRef.current = "open";
           setIsOpen(true);
         });
+        animationFramesRef.current = [secondFrame];
       });
+      animationFramesRef.current = [firstFrame];
     },
     [clearTimers, prefersReducedMotion],
   );
 
   useEffect(() => {
+    if (!mountedMenuId || typeof window.matchMedia !== "function") return;
+    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function onMotionPreferenceChange(event: MediaQueryListEvent) {
+      if (!event.matches || menuPhaseRef.current === "closed") return;
+      clearTimers();
+      if (menuPhaseRef.current === "closing") {
+        finishClosing();
+      } else {
+        menuPhaseRef.current = "open";
+        setIsOpen(true);
+      }
+    }
+    mediaQuery.addEventListener("change", onMotionPreferenceChange);
+    return () => mediaQuery.removeEventListener("change", onMotionPreferenceChange);
+  }, [mountedMenuId, clearTimers, finishClosing]);
+
+  useEffect(() => {
     if (!mountedMenuId) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        closeMorphMenu();
+        event.preventDefault();
+        closeMorphMenu(true);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -224,6 +298,12 @@ export function MobileBottomBar<T extends string = string>({
       const navRect = container.getBoundingClientRect();
       setNavWidthPx(navRect.width);
 
+      const trigger = submenuTriggerRef.current;
+      if (trigger?.isConnected && container.contains(trigger)) {
+        const triggerRect = trigger.getBoundingClientRect();
+        setAnchorCenterPx(triggerRect.left - navRect.left + triggerRect.width / 2);
+      }
+
       const activeButton = container.querySelector<HTMLElement>('[data-active-tab="true"]');
       if (!activeButton) {
         setIndicator(null);
@@ -239,13 +319,21 @@ export function MobileBottomBar<T extends string = string>({
 
     updateMeasurements();
     window.addEventListener("resize", updateMeasurements);
-    return () => window.removeEventListener("resize", updateMeasurements);
+    window.addEventListener("orientationchange", updateMeasurements);
+    const resizeObserver =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateMeasurements);
+    resizeObserver?.observe(nav);
+    return () => {
+      window.removeEventListener("resize", updateMeasurements);
+      window.removeEventListener("orientationchange", updateMeasurements);
+      resizeObserver?.disconnect();
+    };
   }, [activeId, renderedItems.length, Boolean(centerSlot)]);
 
   function handleSlotClick(item: MobileBottomBarItem<T>, event: MouseEvent<HTMLButtonElement>) {
     const hasSubmenu = Boolean(item.subItems && item.subItems.length > 0);
     if (hasSubmenu) {
-      if (mountedMenuId === item.id && isOpen) {
+      if (mountedMenuId === item.id && menuPhaseRef.current !== "closing") {
         closeMorphMenu();
       } else {
         openMorphMenu(item.id, event.currentTarget);
@@ -265,7 +353,6 @@ export function MobileBottomBar<T extends string = string>({
   }
 
   function renderSlot(item: MobileBottomBarItem<T>) {
-    const Icon = item.icon;
     const isThisMenuMounted = mountedMenuId === item.id;
     const isThisTriggerOpen = isThisMenuMounted && isTriggerVisualOpen;
     const isTabActive =
@@ -280,7 +367,9 @@ export function MobileBottomBar<T extends string = string>({
           key={item.id}
           type="button"
           onClick={(e) => handleSlotClick(item, e)}
-          aria-expanded={item.subItems ? isOpen && isThisMenuMounted : undefined}
+          aria-haspopup={item.subItems?.length ? "menu" : undefined}
+          aria-controls={item.subItems?.length ? submenuId : undefined}
+          aria-expanded={item.subItems?.length ? isOpen && isThisMenuMounted : undefined}
           aria-label={isThisTriggerOpen ? `Close ${item.label}` : item.label}
           className="relative flex flex-col items-center justify-end pb-1 pt-0.5 cursor-pointer"
         >
@@ -294,7 +383,9 @@ export function MobileBottomBar<T extends string = string>({
             ) : isThisTriggerOpen ? (
               <CloseIcon className="size-5" />
             ) : (
-              <Icon aria-hidden="true" className="size-5" />
+              <span aria-hidden="true" className="flex size-5 items-center justify-center">
+                {item.icon}
+              </span>
             )}
           </span>
           <span className="relative z-30 mt-0.5 text-[10px] font-semibold leading-tight text-[var(--rtw-accent,#602329)]">
@@ -310,7 +401,9 @@ export function MobileBottomBar<T extends string = string>({
         type="button"
         data-active-tab={isTabActive ? "true" : undefined}
         onClick={(e) => handleSlotClick(item, e)}
-        aria-expanded={item.subItems ? isOpen && isThisMenuMounted : undefined}
+        aria-haspopup={item.subItems?.length ? "menu" : undefined}
+        aria-controls={item.subItems?.length ? submenuId : undefined}
+        aria-expanded={item.subItems?.length ? isOpen && isThisMenuMounted : undefined}
         aria-current={isTabActive ? "page" : undefined}
         className={`relative flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-center transition-colors ${
           isTabActive || isThisTriggerOpen
@@ -324,7 +417,9 @@ export function MobileBottomBar<T extends string = string>({
           ) : isThisTriggerOpen ? (
             <CloseIcon className="size-4.5" />
           ) : (
-            <Icon aria-hidden="true" className="size-4.5 shrink-0" />
+            <span aria-hidden="true" className="flex size-4.5 shrink-0 items-center justify-center">
+              {item.icon}
+            </span>
           )}
           {item.badge !== undefined && item.badge !== 0 && (
             <span className="absolute -right-2 -top-1 min-w-4 rounded-full bg-[var(--rtw-accent,#602329)] px-1 text-center text-[9px] font-bold leading-4 text-[var(--rtw-accent-foreground,#ffffff)]">
@@ -352,9 +447,13 @@ export function MobileBottomBar<T extends string = string>({
       {mountedMenuId && (
         <div
           aria-hidden="true"
-          onClick={closeMorphMenu}
+          onClick={() => closeMorphMenu()}
           className={`fixed inset-0 bg-black/20 transition-opacity duration-200 motion-reduce:transition-none lg:hidden ${zIndexClassName} ${
-            isOpen ? "opacity-100" : "pointer-events-none opacity-0"
+            isOpen
+              ? "pointer-events-auto opacity-100"
+              : menuPhaseRef.current === "opening"
+                ? "pointer-events-auto opacity-0"
+                : "pointer-events-none opacity-0"
           }`}
         />
       )}
@@ -366,8 +465,10 @@ export function MobileBottomBar<T extends string = string>({
       >
         {activeMenuItem && subItems.length > 0 && (
           <div
+            id={submenuId}
             role="menu"
             aria-label={`${activeMenuItem.label} options`}
+            aria-hidden={!isOpen}
             style={{
               bottom: "24px",
               height: `${TOTAL_SVG_HEIGHT_PX}px`,
@@ -389,7 +490,9 @@ export function MobileBottomBar<T extends string = string>({
 
             <div
               style={{ height: `${PILL_HEIGHT_PX}px` }}
-              className={`pointer-events-auto relative z-10 grid items-center gap-1 px-3 ${
+              className={`relative z-10 grid items-center gap-1 px-3 ${
+                isOpen ? "pointer-events-auto" : "pointer-events-none"
+              } ${
                 subItems.length <= 2
                   ? "grid-cols-2"
                   : subItems.length === 3
@@ -398,14 +501,14 @@ export function MobileBottomBar<T extends string = string>({
               }`}
             >
               {subItems.map((sub, index) => {
-                const SubIcon = sub.icon;
                 return (
                   <button
                     key={sub.id}
                     type="button"
                     role="menuitem"
+                    tabIndex={isOpen ? 0 : -1}
                     onClick={() => {
-                      closeMorphMenu();
+                      closeMorphMenu(true);
                       sub.onSelect();
                     }}
                     style={{
@@ -417,7 +520,9 @@ export function MobileBottomBar<T extends string = string>({
                         : "font-medium text-[var(--rtw-accent-foreground,#ffffff)]/90 hover:text-[var(--rtw-accent-foreground,#ffffff)]"
                     } ${isOpen ? "opacity-100" : "opacity-0"}`}
                   >
-                    <SubIcon aria-hidden="true" className="size-4.5 shrink-0" />
+                    <span aria-hidden="true" className="flex size-4.5 shrink-0 items-center justify-center">
+                      {sub.icon}
+                    </span>
                     <span className="line-clamp-1 text-[10px] leading-tight">{sub.label}</span>
                   </button>
                 );

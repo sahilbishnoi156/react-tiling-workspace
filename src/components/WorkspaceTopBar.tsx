@@ -1,5 +1,10 @@
 import { useState, type DragEvent, type ReactNode } from "react";
-import type { LayoutPreset, RenderTooltip, WorkspacePanelDef } from "../types";
+import type {
+  LayoutPreset,
+  RenderTooltip,
+  WorkspaceLayoutTemplate,
+  WorkspacePanelDef,
+} from "../types";
 import { CloseIcon, LayoutIcon, MenuIcon, PlusIcon, RotateCcwIcon } from "./icons";
 import { LayoutPickerDialog } from "./LayoutPickerDialog";
 import { TooltipSlot } from "./TooltipSlot";
@@ -25,7 +30,7 @@ export type WorkspaceTopBarProps<Id extends string = string> = {
   onDrop: (e: DragEvent) => void;
   onRestore: (id: Id) => void;
   onCloseMobilePanel: (id: Id) => void;
-  onApplyLayout: (columns: number[]) => void;
+  onApplyLayout: (layout: WorkspaceLayoutTemplate) => void;
   onSaveAsDefault?: () => Promise<void> | void;
   onResetLayout: () => void;
 };
@@ -74,7 +79,6 @@ export function WorkspaceTopBar<Id extends string = string>({
             </span>
           ) : (
             minimizedPanels.map((panel) => {
-              const Icon = panel.icon;
               const panelNumber = allPanels.findIndex((p) => p.id === panel.id) + 1;
               return (
                 <TooltipSlot
@@ -91,7 +95,9 @@ export function WorkspaceTopBar<Id extends string = string>({
                     className="inline-flex h-7 min-h-7 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-[var(--rtw-border-dashed,#d8cec7)] bg-transparent px-2.5 text-xs font-medium text-[var(--rtw-text-muted,#665b56)] transition-colors hover:border-[var(--rtw-accent,#602329)]/50 hover:bg-[var(--rtw-surface-subtle,#f4efe9)] hover:text-[var(--rtw-accent,#602329)]"
                   >
                     <PlusIcon className="size-3" />
-                    <Icon aria-hidden="true" className="size-3.5" />
+                    <span aria-hidden="true" className="flex size-3.5 items-center justify-center">
+                      {panel.icon}
+                    </span>
                     <span>{panel.title}</span>
                   </button>
                 </TooltipSlot>
@@ -135,17 +141,14 @@ export function WorkspaceTopBar<Id extends string = string>({
     );
   }
 
-  const MobileIcon = mobileActivePanel?.icon;
-
   return (
     <>
       <div className="relative flex shrink-0 items-center justify-between gap-2 border-b border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)] px-3 py-2">
-        {mobileActivePanel && MobileIcon ? (
+        {mobileActivePanel && mobileActivePanel.icon ? (
           <div className="flex min-w-0 items-center gap-2">
-            <MobileIcon
-              aria-hidden="true"
-              className="size-4 shrink-0 text-[var(--rtw-accent,#602329)]"
-            />
+            <span aria-hidden="true" className="flex size-4 shrink-0 items-center text-[var(--rtw-accent,#602329)]">
+              {mobileActivePanel.icon}
+            </span>
             <span className="truncate text-sm font-semibold text-[var(--rtw-text,#352c29)]">
               {mobileActivePanel.title}
             </span>

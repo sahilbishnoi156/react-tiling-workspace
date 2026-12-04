@@ -1,23 +1,39 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type DragEvent,
   type PointerEvent as ReactPointerEvent,
+  type Ref,
   type ReactNode,
 } from "react";
 import { useIsDesktop } from "../hooks/useIsDesktop";
 import type {
   DropPosition,
-  FoldState,
   LayoutPreset,
   RenderTooltip,
-  WorkspaceIcon,
+  WorkspaceLayoutNode,
   WorkspaceLayoutState,
+  WorkspaceLayoutTemplate,
+  WorkspaceCommands,
   WorkspacePanelDef,
 } from "../types";
+import {
+  createHorizontalTree,
+  getPanelIds,
+  getSplitAtPath,
+  insertBesidePanel,
+  instantiateLayoutTemplate,
+  layoutTreeSignature,
+  MAX_WORKSPACE_SPLIT_DEPTH,
+  removePanel,
+  resizeSplitAtPath,
+  splitDepth,
+  validateLayoutTree,
+} from "../layout";
 import { hasOpenModal, isEditableTarget } from "../utils/dom";
 import { MenuIcon, PlusIcon } from "./icons";
 import {
@@ -25,7 +41,7 @@ import {
   type MobileBottomBarItem,
   type MobileBottomBarSubItem,
 } from "./MobileBottomBar";
-import { WorkspaceColumn } from "./WorkspaceColumn";
+import { WorkspaceLayoutNodeView } from "./WorkspaceLayoutNode";
 import { WorkspaceTopBar } from "./WorkspaceTopBar";
 
 type DragOverTarget<Id extends string> =
@@ -33,80 +49,45 @@ type DragOverTarget<Id extends string> =
   | "topbar"
   | null;
 
-type DragResizeState<Id extends string> =
-  | {
-      mode: "col";
-      leftColId: Id;
-      rightColId: Id;
-      startX: number;
-      startLeftPx: number;
-      startRightPx: number;
-    }
-  | {
-      mode: "row";
-      topId: Id;
-      bottomId: Id;
-      startY: number;
-      startTopPx: number;
-      startBottomPx: number;
-    };
+type ResizeState = {
+  path: number[];
+  index: number;
+  direction: "horizontal" | "vertical";
+  startX: number;
+  startY: number;
+  startFirstPx: number;
+  startSecondPx: number;
+};
 
-const DEFAULT_STORAGE_KEY = "react-tiling-workspace.layout.v1";
-const ROW_HEADER_PX = 44;
-const ROW_FOLD_SNAP_THRESHOLD = 60;
-const RAIL_SNAP_THRESHOLD = 56;
-const RAIL_WIDTH_PX = 42;
-
-function sanitizeColumns<Id extends string>(
-  rawColumns: unknown,
-  panelMap: Map<Id, WorkspacePanelDef<Id>>,
-): Id[][] | null {
-  if (!Array.isArray(rawColumns)) return null;
-  const seen = new Set<Id>();
-  const result: Id[][] = [];
-
-  for (const col of rawColumns) {
-    if (!Array.isArray(col)) continue;
-    const validCol: Id[] = [];
-    for (const id of col) {
-      if (
-        typeof id === "string" &&
-        panelMap.has(id as Id) &&
-        !seen.has(id as Id)
-      ) {
-        const panelId = id as Id;
-        seen.add(panelId);
-        validCol.push(panelId);
-      }
-    }
-    if (validCol.length > 0) result.push(validCol);
-  }
-  return result;
-}
+const DEFAULT_STORAGE_KEY = "react-tiling-workspace.layout.v2";
+const FOLD_SNAP_THRESHOLD = 56;
+const COLLAPSE_SNAP_THRESHOLD = 60;
 
 function getDefaultState<Id extends string>(
   panelList: WorkspacePanelDef<Id>[],
   panelMap: Map<Id, WorkspacePanelDef<Id>>,
-  defaultColumns?: Id[][],
+  defaultLayout?: WorkspaceLayoutNode<Id>,
 ): WorkspaceLayoutState<Id> {
-  const custom = sanitizeColumns(defaultColumns, panelMap);
-  let columns =
-    custom && custom.length > 0
-      ? custom
-      : panelList.filter((p) => p.defaultOpen !== false).map((p) => [p.id]);
-  if (columns.length === 0 && panelList.length > 0) {
-    columns = [[panelList[0].id]];
+  const knownIds = new Set(panelMap.keys());
+  if (defaultLayout && !validateLayoutTree(defaultLayout, knownIds)) {
+    throw new Error(
+      `Invalid defaultLayout: expected a valid split tree with unique declared panel IDs and no more than ${MAX_WORKSPACE_SPLIT_DEPTH} split levels.`,
+    );
   }
-  return { columns, widths: {}, heights: {}, colFolds: {}, folds: {}, maximizedId: null };
+  const defaultIds = panelList.filter((panel) => panel.defaultOpen !== false).map((panel) => panel.id);
+  const tree =
+    defaultLayout ??
+    createHorizontalTree(defaultIds.length > 0 ? defaultIds : panelList.slice(0, 1).map((p) => p.id));
+  return { tree, folds: {}, maximizedId: null };
 }
 
-function getColumnDropPosition(e: DragEvent): DropPosition {
-  const rect = e.currentTarget.getBoundingClientRect();
-  const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-  if (relX < 0.25) return "left";
-  if (relX > 0.75) return "right";
-  const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
-  return relY < 0.5 ? "top" : "bottom";
+function getDropPosition(event: DragEvent): DropPosition {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const relativeX = (event.clientX - rect.left) / Math.max(1, rect.width);
+  if (relativeX < 0.25) return "left";
+  if (relativeX > 0.75) return "right";
+  const relativeY = (event.clientY - rect.top) / Math.max(1, rect.height);
+  return relativeY < 0.5 ? "top" : "bottom";
 }
 
 function WorkspaceBodySkeleton() {
@@ -120,24 +101,22 @@ function WorkspaceBodySkeleton() {
 
 export type TilingWorkspaceProps<Id extends string = string> = {
   panels: WorkspacePanelDef<Id>[];
-  defaultColumns?: Id[][];
+  defaultLayout?: WorkspaceLayoutNode<Id>;
   storageKey?: string | null;
   layout?: WorkspaceLayoutState<Id>;
   onLayoutChange?: (next: WorkspaceLayoutState<Id>) => void;
+  commandsRef?: Ref<WorkspaceCommands<Id>>;
+  keyboardShortcuts?: boolean;
   embedded?: boolean;
   breakpointPx?: number;
   presets?: Record<number, LayoutPreset[]>;
-  onSaveAsDefault?: (columns: Id[][]) => Promise<void> | void;
+  onSaveAsDefault?: (tree: WorkspaceLayoutNode<Id> | null) => Promise<void> | void;
   renderTooltip?: RenderTooltip;
   renderTopBarActions?: (ctx: { openCount: number; layoutSignature: string }) => ReactNode;
-  renderMobileTopBarActions?: (ctx: {
-    openLayoutPicker: () => void;
-    resetLayout: () => void;
-  }) => ReactNode;
   renderLayoutFooterExtra?: (ctx: { close: () => void }) => ReactNode;
   mobileQuickActions?: MobileBottomBarSubItem[];
   mobileQuickActionLabel?: string;
-  mobileQuickActionIcon?: WorkspaceIcon;
+  mobileQuickActionIcon?: ReactNode;
   renderMobileBottomBar?: (ctx: {
     panels: WorkspacePanelDef<Id>[];
     activePanel: WorkspacePanelDef<Id> | null;
@@ -148,43 +127,50 @@ export type TilingWorkspaceProps<Id extends string = string> = {
 
 export function TilingWorkspace<Id extends string = string>({
   panels,
-  defaultColumns,
+  defaultLayout,
   storageKey = DEFAULT_STORAGE_KEY,
   layout: controlledLayout,
   onLayoutChange,
+  commandsRef,
+  keyboardShortcuts = true,
   embedded = false,
   breakpointPx = 1024,
   presets,
   onSaveAsDefault,
   renderTooltip,
   renderTopBarActions,
-  renderMobileTopBarActions,
   renderLayoutFooterExtra,
   mobileQuickActions,
   mobileQuickActionLabel = "Quick Action",
-  mobileQuickActionIcon = PlusIcon,
+  mobileQuickActionIcon = <PlusIcon />,
   renderMobileBottomBar,
   className,
 }: TilingWorkspaceProps<Id>) {
-  const panelMap = useMemo(() => new Map(panels.map((p) => [p.id, p])), [panels]);
+  const panelMap = useMemo(() => new Map(panels.map((panel) => [panel.id, panel])), [panels]);
+  const knownIds = useMemo(() => new Set(panelMap.keys()), [panelMap]);
   const defaultState = useMemo(
-    () => getDefaultState(panels, panelMap, defaultColumns),
-    [panels, panelMap, defaultColumns],
+    () => getDefaultState(panels, panelMap, defaultLayout),
+    [panels, panelMap, defaultLayout],
   );
-
   const [uncontrolledLayout, setUncontrolledLayout] = useState<WorkspaceLayoutState<Id>>(defaultState);
-  const layout = controlledLayout ?? uncontrolledLayout;
-
-  const [mobileTab, setMobileTab] = useState<Id | null>(
-    defaultState.columns[0]?.[0] ?? panels[0]?.id ?? null,
-  );
-  const [focusedPanelId, setFocusedPanelId] = useState<Id | null>(
-    defaultState.columns[0]?.[0] ?? panels[0]?.id ?? null,
-  );
+  const rawLayout = controlledLayout ?? uncontrolledLayout;
+  const isInvalidTree = rawLayout.tree !== null && !validateLayoutTree(rawLayout.tree, knownIds);
+  if (controlledLayout && isInvalidTree) {
+    throw new Error(
+      `Invalid controlled layout: expected a valid split tree with unique declared panel IDs and no more than ${MAX_WORKSPACE_SPLIT_DEPTH} split levels.`,
+    );
+  }
+  const layout = isInvalidTree
+    ? { ...rawLayout, tree: defaultState.tree, folds: {}, maximizedId: null }
+    : rawLayout;
+  const openIds = useMemo(() => getPanelIds(layout.tree), [layout.tree]);
+  const [mobileTab, setMobileTab] = useState<Id | null>(openIds[0] ?? panels[0]?.id ?? null);
+  const [focusedPanelId, setFocusedPanelId] = useState<Id | null>(openIds[0] ?? panels[0]?.id ?? null);
   const [draggedId, setDraggedId] = useState<Id | null>(null);
   const [dragOverTarget, setDragOverTarget] = useState<DragOverTarget<Id>>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const dragResizeRef = useRef<DragResizeState<Id> | null>(null);
+  const resizeRef = useRef<ResizeState | null>(null);
   const isDesktop = useIsDesktop(breakpointPx);
 
   const persistLayout = useCallback(
@@ -193,28 +179,32 @@ export function TilingWorkspace<Id extends string = string>({
       try {
         window.localStorage.setItem(storageKey, JSON.stringify(next));
       } catch {
-        // Ignore storage errors
+        // Storage can be unavailable in restricted browser contexts.
       }
     },
     [storageKey],
   );
 
   const updateLayout = useCallback(
-    (updater: WorkspaceLayoutState<Id> | ((prev: WorkspaceLayoutState<Id>) => WorkspaceLayoutState<Id>)) => {
-      if (controlledLayout !== undefined) {
-        const next = typeof updater === "function" ? updater(controlledLayout) : updater;
-        persistLayout(next);
-        onLayoutChange?.(next);
-        return;
-      }
-      setUncontrolledLayout((prev) => {
-        const next = typeof updater === "function" ? updater(prev) : updater;
+    (
+      updater:
+        | WorkspaceLayoutState<Id>
+        | ((previous: WorkspaceLayoutState<Id>) => WorkspaceLayoutState<Id>),
+    ) => {
+      const commit = (previous: WorkspaceLayoutState<Id>) => {
+        const next = typeof updater === "function" ? updater(previous) : updater;
+        if (next.tree && !validateLayoutTree(next.tree, knownIds)) return previous;
         persistLayout(next);
         onLayoutChange?.(next);
         return next;
-      });
+      };
+      if (controlledLayout !== undefined) {
+        commit(layout);
+      } else {
+        setUncontrolledLayout(commit);
+      }
     },
-    [controlledLayout, onLayoutChange, persistLayout],
+    [controlledLayout, knownIds, layout, onLayoutChange, persistLayout],
   );
 
   useEffect(() => {
@@ -223,85 +213,70 @@ export function TilingWorkspace<Id extends string = string>({
       const raw = window.localStorage.getItem(storageKey);
       if (!raw) return;
       const parsed = JSON.parse(raw) as Partial<WorkspaceLayoutState<Id>>;
-      const validColumns = sanitizeColumns(parsed.columns, panelMap);
-      if (validColumns && validColumns.length > 0) {
-        const openFlat = validColumns.flat();
+      if (parsed.tree === null || validateLayoutTree(parsed.tree, knownIds)) {
+        const tree = parsed.tree ?? null;
+        const ids = getPanelIds(tree);
         setUncontrolledLayout({
-          columns: validColumns,
-          widths: parsed.widths ?? {},
-          heights: parsed.heights ?? {},
-          colFolds: parsed.colFolds ?? {},
+          tree,
           folds: parsed.folds ?? {},
-          maximizedId:
-            parsed.maximizedId && openFlat.includes(parsed.maximizedId)
-              ? parsed.maximizedId
-              : null,
+          maximizedId: parsed.maximizedId && ids.includes(parsed.maximizedId) ? parsed.maximizedId : null,
         });
-        setMobileTab(openFlat[0] ?? null);
+        setMobileTab(ids[0] ?? null);
       }
     } catch {
-      // Ignore invalid persisted layout
+      // Ignore malformed persisted layouts.
     }
-  }, [controlledLayout, panelMap, storageKey]);
+  }, [controlledLayout, knownIds, storageKey]);
 
   useEffect(() => {
     function handlePointerMove(event: PointerEvent) {
-      const drag = dragResizeRef.current;
-      if (!drag) return;
-
-      if (drag.mode === "col") {
-        const delta = event.clientX - drag.startX;
-        const totalPair = drag.startLeftPx + drag.startRightPx;
-        const nextLeft = Math.max(
-          RAIL_WIDTH_PX,
-          Math.min(totalPair - RAIL_WIDTH_PX, drag.startLeftPx + delta),
-        );
-        const nextRight = totalPair - nextLeft;
-
-        updateLayout((prev) => ({
-          ...prev,
-          colFolds: {
-            ...prev.colFolds,
-            [drag.leftColId]: nextLeft <= RAIL_SNAP_THRESHOLD ? ("folded" as FoldState) : "open",
-            [drag.rightColId]: nextRight <= RAIL_SNAP_THRESHOLD ? ("folded" as FoldState) : "open",
-          },
-          widths: {
-            ...prev.widths,
-            ...(nextLeft > RAIL_SNAP_THRESHOLD ? { [drag.leftColId]: nextLeft } : {}),
-            ...(nextRight > RAIL_SNAP_THRESHOLD ? { [drag.rightColId]: nextRight } : {}),
-          },
-        }));
-      } else {
-        const delta = event.clientY - drag.startY;
-        const totalPair = drag.startTopPx + drag.startBottomPx;
-        const nextTop = Math.max(
-          ROW_HEADER_PX,
-          Math.min(totalPair - ROW_HEADER_PX, drag.startTopPx + delta),
-        );
-        const nextBottom = totalPair - nextTop;
-
-        updateLayout((prev) => ({
-          ...prev,
-          folds: {
-            ...prev.folds,
-            [drag.topId]: nextTop <= ROW_FOLD_SNAP_THRESHOLD ? ("folded" as FoldState) : "open",
-            [drag.bottomId]: nextBottom <= ROW_FOLD_SNAP_THRESHOLD ? ("folded" as FoldState) : "open",
-          },
-          heights: {
-            ...prev.heights,
-            ...(nextTop > ROW_FOLD_SNAP_THRESHOLD ? { [drag.topId]: nextTop } : {}),
-            ...(nextBottom > ROW_FOLD_SNAP_THRESHOLD ? { [drag.bottomId]: nextBottom } : {}),
-          },
-        }));
-      }
+      const resize = resizeRef.current;
+      if (!resize) return;
+      const delta = resize.direction === "horizontal"
+        ? event.clientX - resize.startX
+        : event.clientY - resize.startY;
+      const rawFirstSize = resize.startFirstPx + delta;
+      const rawSecondSize = resize.startFirstPx + resize.startSecondPx - rawFirstSize;
+      const firstSize = Math.max(42, rawFirstSize);
+      const secondSize = Math.max(42, rawSecondSize);
+      const snapThreshold =
+        resize.direction === "horizontal" ? FOLD_SNAP_THRESHOLD : COLLAPSE_SNAP_THRESHOLD;
+      updateLayout((previous) => ({
+        ...previous,
+        tree: previous.tree
+          ? (() => {
+              const split = getSplitAtPath(previous.tree!, resize.path);
+              const first = split?.type === "split" ? split.children[resize.index] : null;
+              const second = split?.type === "split" ? split.children[resize.index + 1] : null;
+              const firstSnaps = first?.type === "panel" && rawFirstSize <= snapThreshold;
+              const secondSnaps = second?.type === "panel" && rawSecondSize <= snapThreshold;
+              if (firstSnaps || secondSnaps) return previous.tree;
+              return resizeSplitAtPath(previous.tree!, resize.path, resize.index, firstSize, secondSize);
+            })()
+          : null,
+        folds: previous.tree
+          ? (() => {
+              const split = getSplitAtPath(previous.tree!, resize.path);
+              if (split?.type !== "split") return previous.folds;
+              const first = split.children[resize.index];
+              const second = split.children[resize.index + 1];
+              const folds = { ...previous.folds };
+              if (first?.type === "panel") {
+                folds[first.id] = rawFirstSize <= snapThreshold ? "folded" : "open";
+              }
+              if (second?.type === "panel") {
+                folds[second.id] = rawSecondSize <= snapThreshold ? "folded" : "open";
+              }
+              return folds;
+            })()
+          : previous.folds,
+      }));
     }
-
     function handlePointerUp() {
-      if (!dragResizeRef.current) return;
-      dragResizeRef.current = null;
+      if (!resizeRef.current) return;
+      resizeRef.current = null;
       document.body.style.userSelect = "";
     }
-
     window.addEventListener("pointermove", handlePointerMove);
     window.addEventListener("pointerup", handlePointerUp);
     return () => {
@@ -310,413 +285,295 @@ export function TilingWorkspace<Id extends string = string>({
     };
   }, [updateLayout]);
 
-  const handleHeaderDoubleClick = useCallback(
-    (id: Id) => {
-      updateLayout((prev) => {
-        const col = prev.columns.find((c) => c.includes(id));
-        const colId = col?.[0] ?? id;
-        const nextWidths = { ...prev.widths };
-        delete nextWidths[colId];
-
-        if ((prev.colFolds[colId] ?? "open") === "folded") {
-          return {
-            ...prev,
-            colFolds: { ...prev.colFolds, [colId]: "open" },
-            widths: nextWidths,
-          };
-        }
-        if ((prev.folds[id] ?? "open") === "folded") {
-          const nextHeights = { ...prev.heights };
-          if (col) {
-            for (const pId of col) delete nextHeights[pId];
-          }
-          return {
-            ...prev,
-            folds: { ...prev.folds, [id]: "open" },
-            widths: nextWidths,
-            heights: nextHeights,
-          };
-        }
-        if (prev.maximizedId === id) {
-          return { ...prev, maximizedId: null, widths: nextWidths };
-        }
-        return {
-          ...prev,
-          maximizedId: id,
-          colFolds: { ...prev.colFolds, [colId]: "open" },
-          folds: { ...prev.folds, [id]: "open" },
-        };
-      });
+  const handleResizeStart = useCallback(
+    (
+      event: ReactPointerEvent,
+      path: number[],
+      index: number,
+      direction: "horizontal" | "vertical",
+    ) => {
+      const split = containerRef.current?.querySelector<HTMLElement>(
+        `[data-layout-path="${path.join(".")}"]`,
+      );
+      const childElements = split
+        ? Array.from(split.children).filter(
+            (element): element is HTMLElement =>
+              element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
+          )
+        : [];
+      const first = childElements[index]?.getBoundingClientRect();
+      const second = childElements[index + 1]?.getBoundingClientRect();
+      if (!first || !second) return;
+      resizeRef.current = {
+        path,
+        index,
+        direction,
+        startX: event.clientX,
+        startY: event.clientY,
+        startFirstPx: direction === "horizontal" ? first.width : first.height,
+        startSecondPx: direction === "horizontal" ? second.width : second.height,
+      };
+      document.body.style.userSelect = "none";
     },
-    [updateLayout],
+    [],
   );
 
-  const toggleFold = useCallback(
-    (id: Id) => {
-      updateLayout((prev) => {
-        const col = prev.columns.find((c) => c.includes(id));
-        if (col && col.length === 1) {
-          const colId = col[0];
-          return {
-            ...prev,
-            maximizedId: prev.maximizedId === id ? null : prev.maximizedId,
-            colFolds: {
-              ...prev.colFolds,
-              [colId]: (prev.colFolds[colId] ?? "open") === "open" ? "folded" : "open",
-            },
-          };
-        }
-        const nextHeights = { ...prev.heights };
-        if (col) {
-          for (const pId of col) delete nextHeights[pId];
-        }
-        return {
-          ...prev,
-          maximizedId: prev.maximizedId === id ? null : prev.maximizedId,
-          heights: nextHeights,
-          folds: { ...prev.folds, [id]: (prev.folds[id] ?? "open") === "open" ? "folded" : "open" },
-        };
-      });
-    },
-    [updateLayout],
-  );
+  const toggleFold = useCallback((id: Id) => {
+    updateLayout((previous) => ({
+      ...previous,
+      maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
+      folds: {
+        ...previous.folds,
+        [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
+      },
+    }));
+  }, [updateLayout]);
+
+  const toggleMaximize = useCallback((id: Id) => {
+    updateLayout((previous) => ({
+      ...previous,
+      maximizedId: previous.maximizedId === id ? null : id,
+      folds: { ...previous.folds, [id]: "open" },
+    }));
+  }, [updateLayout]);
 
   const minimizePanel = useCallback(
     (id: Id, clearMobileTab = false) => {
-      updateLayout((prev) => {
-        const nextWidths = { ...prev.widths };
-        const nextHeights = { ...prev.heights };
-        const nextColFolds = { ...prev.colFolds };
-        delete nextHeights[id];
-
-        const nextColumns = prev.columns
-          .map((col) => {
-            if (!col.includes(id)) return col;
-            const remaining = col.filter((item) => item !== id);
-            if (col[0] === id) {
-              if (remaining[0]) {
-                if (nextWidths[id] !== undefined) nextWidths[remaining[0]] = nextWidths[id];
-                if (nextColFolds[id] !== undefined) nextColFolds[remaining[0]] = nextColFolds[id];
-              }
-              delete nextWidths[id];
-              delete nextColFolds[id];
-            }
-            if (remaining.length === 1) {
-              delete nextHeights[remaining[0]];
-            }
-            return remaining;
-          })
-          .filter((col) => col.length > 0);
-
-        const openFlat = nextColumns.flat();
-        if (clearMobileTab) {
-          setMobileTab(null);
-        } else if (mobileTab === id) {
-          setMobileTab(openFlat[0] ?? null);
-        }
-
-        return {
-          ...prev,
-          columns: nextColumns,
-          widths: nextWidths,
-          heights: nextHeights,
-          colFolds: nextColFolds,
-          maximizedId: prev.maximizedId === id ? null : prev.maximizedId,
-        };
-      });
+      updateLayout((previous) => ({
+        ...previous,
+        tree: previous.tree ? removePanel(previous.tree, id) : null,
+        maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
+      }));
+      if (clearMobileTab || mobileTab === id) {
+        const remaining = openIds.filter((panelId) => panelId !== id);
+        setMobileTab(remaining[0] ?? null);
+      }
     },
-    [mobileTab, updateLayout],
+    [mobileTab, openIds, updateLayout],
   );
 
   const restorePanel = useCallback(
     (id: Id) => {
-      updateLayout((prev) => {
-        const openFlat = prev.columns.flat();
-        if (openFlat.includes(id)) return prev;
-        setMobileTab(id);
-        return {
-          ...prev,
-          columns: [...prev.columns, [id]],
-          colFolds: { ...prev.colFolds, [id]: "open" },
-          folds: { ...prev.folds, [id]: "open" },
-        };
+      if (openIds.includes(id)) return;
+      updateLayout((previous) => {
+        let tree = previous.tree;
+        const leaf: WorkspaceLayoutNode<Id> = { type: "panel", id };
+        if (!tree) {
+          tree = leaf;
+        } else if (tree.type === "split") {
+          tree = { ...tree, children: [...tree.children, leaf], sizes: undefined };
+        } else {
+          tree = { type: "split", direction: "horizontal", children: [tree, leaf] };
+        }
+        return { ...previous, tree, folds: { ...previous.folds, [id]: "open" } };
       });
+      setMobileTab(id);
     },
-    [updateLayout],
+    [openIds, updateLayout],
   );
-
-  const openFlatIds = layout.columns.flat();
 
   const handleSelectMobileTab = useCallback(
     (id: Id) => {
-      if (!openFlatIds.includes(id)) {
-        restorePanel(id);
-      }
+      if (!openIds.includes(id)) restorePanel(id);
       setMobileTab(id);
     },
-    [openFlatIds, restorePanel],
+    [openIds, restorePanel],
   );
 
-  function applyLayoutPreset(rowsPerCol: number[]) {
-    updateLayout((prev) => {
-      const currentOpen = prev.columns.flat();
-      const remainingPool = panels.map((p) => p.id).filter((id) => !currentOpen.includes(id));
-      const totalRequested = rowsPerCol.reduce((sum, count) => sum + count, 0);
-      const orderedIds = [...currentOpen, ...remainingPool].slice(0, totalRequested);
-
-      const nextColumns: Id[][] = [];
-      let cursor = 0;
-      for (const rowCount of rowsPerCol) {
-        const slice = orderedIds.slice(cursor, cursor + rowCount);
-        if (slice.length > 0) nextColumns.push(slice);
-        cursor += rowCount;
-      }
-
-      const firstId = nextColumns.flat()[0] ?? null;
-      if (firstId) setMobileTab(firstId);
-
-      return {
-        columns: nextColumns,
-        widths: {},
-        heights: {},
-        colFolds: {},
-        folds: {},
-        maximizedId: null,
-      };
-    });
-  }
-
-  function movePanel(sourceId: Id, targetId: Id, position: DropPosition) {
-    if (sourceId === targetId) return;
-    updateLayout((prev) => {
-      const nextWidths = { ...prev.widths };
-      const nextHeights = { ...prev.heights };
-      const nextColFolds = { ...prev.colFolds };
-      delete nextHeights[sourceId];
-
-      const strippedColumns = prev.columns
-        .map((col) => {
-          if (!col.includes(sourceId)) return col;
-          const remaining = col.filter((id) => id !== sourceId);
-          if (col[0] === sourceId) {
-            if (remaining[0]) {
-              if (nextWidths[sourceId] !== undefined) nextWidths[remaining[0]] = nextWidths[sourceId];
-              if (nextColFolds[sourceId] !== undefined) nextColFolds[remaining[0]] = nextColFolds[sourceId];
-            }
-            delete nextWidths[sourceId];
-            delete nextColFolds[sourceId];
-          }
-          if (remaining.length === 1) {
-            delete nextHeights[remaining[0]];
-          }
-          return remaining;
-        })
-        .filter((col) => col.length > 0);
-
-      const targetColIdx = strippedColumns.findIndex((col) => col.includes(targetId));
-      if (targetColIdx === -1) return prev;
-      const targetRowIdx = strippedColumns[targetColIdx].indexOf(targetId);
-
-      const nextColumns = strippedColumns.map((col) => [...col]);
-
-      if (position === "left") {
-        nextColumns.splice(targetColIdx, 0, [sourceId]);
-        nextColFolds[sourceId] = "open";
-      } else if (position === "right") {
-        nextColumns.splice(targetColIdx + 1, 0, [sourceId]);
-        nextColFolds[sourceId] = "open";
-      } else {
-        const col = nextColumns[targetColIdx];
-        for (const id of col) delete nextHeights[id];
-        const insertIdx = position === "top" ? targetRowIdx : targetRowIdx + 1;
-        col.splice(insertIdx, 0, sourceId);
-      }
-
-      return {
-        ...prev,
-        columns: nextColumns,
-        widths: nextWidths,
-        heights: nextHeights,
-        colFolds: nextColFolds,
-        folds: { ...prev.folds, [sourceId]: "open" },
-      };
-    });
-  }
-
-  function handleColResizeStart(e: ReactPointerEvent, leftColId: Id, rightColId: Id) {
-    const leftEl = containerRef.current?.querySelector(`[data-col-id="${leftColId}"]`) as HTMLElement | null;
-    const rightEl = containerRef.current?.querySelector(`[data-col-id="${rightColId}"]`) as HTMLElement | null;
-    if (!leftEl || !rightEl) return;
-    dragResizeRef.current = {
-      mode: "col",
-      leftColId,
-      rightColId,
-      startX: e.clientX,
-      startLeftPx: leftEl.getBoundingClientRect().width,
-      startRightPx: rightEl.getBoundingClientRect().width,
-    };
-    document.body.style.userSelect = "none";
-  }
-
-  function handleRowResizeStart(e: ReactPointerEvent, topId: Id, bottomId: Id) {
-    const topEl = containerRef.current?.querySelector(`[data-panel-id="${topId}"]`) as HTMLElement | null;
-    const bottomEl = containerRef.current?.querySelector(`[data-panel-id="${bottomId}"]`) as HTMLElement | null;
-    if (!topEl || !bottomEl) return;
-    dragResizeRef.current = {
-      mode: "row",
-      topId,
-      bottomId,
-      startY: e.clientY,
-      startTopPx: topEl.getBoundingClientRect().height,
-      startBottomPx: bottomEl.getBoundingClientRect().height,
-    };
-    document.body.style.userSelect = "none";
-  }
-
-  const toggleMaximizeById = useCallback(
+  const focusPanel = useCallback(
     (id: Id) => {
-      updateLayout((prev) => {
-        const col = prev.columns.find((c) => c.includes(id));
-        const colId = col?.[0] ?? id;
-        const nextWidths = { ...prev.widths };
-        delete nextWidths[colId];
-        if (prev.maximizedId === id) {
-          return { ...prev, maximizedId: null, widths: nextWidths };
-        }
-        return {
-          ...prev,
-          maximizedId: id,
-          colFolds: { ...prev.colFolds, [colId]: "open" },
-          folds: { ...prev.folds, [id]: "open" },
-        };
+      if (!panelMap.has(id)) return;
+      if (!openIds.includes(id)) restorePanel(id);
+      setMobileTab(id);
+      setFocusedPanelId(id);
+      window.requestAnimationFrame(() => {
+        const panelsInWorkspace = rootRef.current?.querySelectorAll<HTMLElement>("[data-panel-id]");
+        const panelElement = Array.from(panelsInWorkspace ?? []).find(
+          (element) => element.dataset.panelId === id,
+        );
+        panelElement?.focus({ preventScroll: true });
       });
     },
-    [updateLayout],
+    [openIds, panelMap, restorePanel],
+  );
+
+  const applyLayoutPreset = useCallback(
+    (template: WorkspaceLayoutTemplate) => {
+      updateLayout((previous) => {
+        const orderedIds = [...openIds, ...panels.map((panel) => panel.id).filter((id) => !openIds.includes(id))];
+        const tree = instantiateLayoutTemplate(template, orderedIds);
+        if (tree && !validateLayoutTree(tree, knownIds)) return previous;
+        setMobileTab(getPanelIds(tree)[0] ?? null);
+        return { tree, folds: {}, maximizedId: null };
+      });
+    },
+    [knownIds, openIds, panels, updateLayout],
+  );
+
+  const movePanel = useCallback(
+    (sourceId: Id, targetId: Id, position: DropPosition) => {
+      if (sourceId === targetId || !layout.tree) return;
+      const stripped = removePanel(layout.tree, sourceId);
+      if (!stripped) {
+        updateLayout((previous) => ({
+          ...previous,
+          tree: { type: "panel", id: sourceId },
+        }));
+        return;
+      }
+      const candidate = insertBesidePanel(stripped, targetId, sourceId, position);
+      if (splitDepth(candidate) > 4 || !validateLayoutTree(candidate, knownIds)) return;
+      updateLayout((previous) => ({
+        ...previous,
+        tree: candidate,
+        maximizedId: null,
+        folds: { ...previous.folds, [sourceId]: "open" },
+      }));
+    },
+    [knownIds, layout.tree, updateLayout],
   );
 
   const handleResetLayout = useCallback(() => {
     updateLayout(defaultState);
-    const firstId = defaultState.columns.flat()[0] ?? null;
-    if (firstId) setMobileTab(firstId);
+    setMobileTab(getPanelIds(defaultState.tree)[0] ?? null);
   }, [defaultState, updateLayout]);
 
+  const getFocusedPanelId = useCallback(
+    () =>
+      layout.maximizedId ??
+      (focusedPanelId && openIds.includes(focusedPanelId) ? focusedPanelId : openIds[0] ?? null),
+    [focusedPanelId, layout.maximizedId, openIds],
+  );
+
+  const commands = useMemo(
+    () => ({
+      focusPanel,
+      getFocusedPanelId,
+      toggleFold: (id?: Id) => {
+        const targetId = id ?? getFocusedPanelId();
+        if (targetId) toggleFold(targetId);
+      },
+      toggleMaximize: (id?: Id) => {
+        const targetId = id ?? getFocusedPanelId();
+        if (targetId) toggleMaximize(targetId);
+      },
+      minimizePanel: (id?: Id) => {
+        const targetId = id ?? getFocusedPanelId();
+        if (targetId) minimizePanel(targetId);
+      },
+      restorePanel,
+      resetLayout: handleResetLayout,
+    }),
+    [
+      focusPanel,
+      getFocusedPanelId,
+      handleResetLayout,
+      minimizePanel,
+      restorePanel,
+      toggleFold,
+      toggleMaximize,
+    ],
+  );
+
+  useImperativeHandle(commandsRef, () => commands, [commands]);
+
   useEffect(() => {
+    if (!keyboardShortcuts) return;
     function handleWorkspaceKeyDown(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (isEditableTarget(event.target) || hasOpenModal()) return;
-
-      const openFlat = layout.columns.flat();
       const key = event.key.toLowerCase();
       if (key >= "1" && key <= String(Math.min(9, panels.length))) {
-        const targetPanel = panels[Number(key) - 1];
-        if (!targetPanel) return;
+        const target = panels[Number(key) - 1];
+        if (!target) return;
         event.preventDefault();
-        if (!openFlat.includes(targetPanel.id)) {
-          restorePanel(targetPanel.id);
-        } else {
-          setMobileTab(targetPanel.id);
-        }
-        setFocusedPanelId(targetPanel.id);
-        const el = containerRef.current?.querySelector(
-          `[data-panel-id="${targetPanel.id}"]`,
-        ) as HTMLElement | null;
-        el?.focus({ preventScroll: true });
+        focusPanel(target.id);
         return;
       }
-
       if (key === "r") {
         event.preventDefault();
         handleResetLayout();
         return;
       }
-
       const activeId =
         layout.maximizedId ??
-        (focusedPanelId && openFlat.includes(focusedPanelId) ? focusedPanelId : openFlat[0]);
+        (focusedPanelId && openIds.includes(focusedPanelId) ? focusedPanelId : openIds[0]);
       if (!activeId) return;
-
       if (key === "f") {
         event.preventDefault();
         toggleFold(activeId);
       } else if (key === "m") {
         event.preventDefault();
-        toggleMaximizeById(activeId);
+        toggleMaximize(activeId);
       } else if (key === "x") {
         event.preventDefault();
         minimizePanel(activeId);
       }
     }
-
     window.addEventListener("keydown", handleWorkspaceKeyDown);
     return () => window.removeEventListener("keydown", handleWorkspaceKeyDown);
   }, [
     focusedPanelId,
     handleResetLayout,
-    layout.columns,
     layout.maximizedId,
     minimizePanel,
+    openIds,
     panels,
+    keyboardShortcuts,
+    focusPanel,
     restorePanel,
     toggleFold,
-    toggleMaximizeById,
+    toggleMaximize,
   ]);
 
-  const activePanels = openFlatIds
+  const activePanels = openIds
     .map((id) => panelMap.get(id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
-
-  const minimizedPanels = panels.filter((p) => !openFlatIds.includes(p.id));
+    .filter((panel): panel is NonNullable<typeof panel> => Boolean(panel));
+  const minimizedPanels = panels.filter((panel) => !openIds.includes(panel.id));
   const mobileOrderedPanels = [...activePanels, ...minimizedPanels];
   const currentMobilePanel =
-    mobileTab && openFlatIds.includes(mobileTab) ? (panelMap.get(mobileTab) ?? null) : null;
-
-  const layoutSignature = layout.columns.map((col) => col.length).join("-");
+    mobileTab && openIds.includes(mobileTab) ? (panelMap.get(mobileTab) ?? null) : null;
+  const layoutSignature = layout.tree ? layoutTreeSignature(layout.tree) : "";
 
   const hasQuickActions = Boolean(mobileQuickActions && mobileQuickActions.length > 0);
   const topPanels = hasQuickActions ? mobileOrderedPanels.slice(0, 3) : mobileOrderedPanels.slice(0, 4);
   const morePanels = hasQuickActions ? mobileOrderedPanels.slice(3) : mobileOrderedPanels.slice(4);
-
-  const toMobileTab = (p: WorkspacePanelDef<Id>): MobileBottomBarItem<string> => ({
-    id: p.id,
-    label: p.shortTitle ?? p.title,
-    icon: p.icon,
+  const toMobileTab = (panel: WorkspacePanelDef<Id>): MobileBottomBarItem<string> => ({
+    id: panel.id,
+    label: panel.shortTitle ?? panel.title,
+    icon: panel.icon,
     variant: "tab",
-    onClick: () => handleSelectMobileTab(p.id),
+    onClick: () => handleSelectMobileTab(panel.id),
   });
-
   const mobileNavItems: MobileBottomBarItem<string>[] = [
     ...(topPanels[0] ? [toMobileTab(topPanels[0])] : []),
     ...(topPanels[1] ? [toMobileTab(topPanels[1])] : []),
     ...(hasQuickActions
-      ? [
-          {
-            id: "__quick_action__",
-            label: mobileQuickActionLabel,
-            icon: mobileQuickActionIcon,
-            variant: "accent" as const,
-            subItems: mobileQuickActions,
-          },
-        ]
+      ? [{
+          id: "__quick_action__",
+          label: mobileQuickActionLabel,
+          icon: mobileQuickActionIcon,
+          variant: "accent" as const,
+          subItems: mobileQuickActions,
+        }]
       : []),
     ...(topPanels[2] ? [toMobileTab(topPanels[2])] : []),
     ...(!hasQuickActions && topPanels[3] ? [toMobileTab(topPanels[3])] : []),
     ...(morePanels.length > 0
-      ? [
-          {
-            id: "__more__",
-            label: "More",
-            icon: MenuIcon,
-            variant: "submenu" as const,
-            active: Boolean(currentMobilePanel && morePanels.some((p) => p.id === currentMobilePanel.id)),
-            subItems: morePanels.map((p) => ({
-              id: p.id,
-              label: p.shortTitle ?? p.title,
-              icon: p.icon,
-              active: currentMobilePanel?.id === p.id,
-              onSelect: () => handleSelectMobileTab(p.id),
-            })),
-          },
-        ]
+      ? [{
+          id: "__more__",
+          label: "More",
+          icon: <MenuIcon />,
+          variant: "submenu" as const,
+          active: Boolean(currentMobilePanel && morePanels.some((panel) => panel.id === currentMobilePanel.id)),
+          subItems: morePanels.map((panel) => ({
+            id: panel.id,
+            label: panel.shortTitle ?? panel.title,
+            icon: panel.icon,
+            active: currentMobilePanel?.id === panel.id,
+            onSelect: () => handleSelectMobileTab(panel.id),
+          })),
+        }]
       : []),
   ];
 
@@ -727,8 +584,8 @@ export function TilingWorkspace<Id extends string = string>({
       : "flex h-dvh flex-col overflow-hidden bg-[var(--rtw-bg,#f3eee9)]");
 
   return (
-    <div className={rootClassName}>
-      {isDesktop !== null && (
+    <div ref={rootRef} className={rootClassName}>
+      {isDesktop && (
         <WorkspaceTopBar
           isDesktop={isDesktop}
           allPanels={panels}
@@ -740,18 +597,17 @@ export function TilingWorkspace<Id extends string = string>({
           presets={presets}
           renderTooltip={renderTooltip}
           renderTopBarActions={renderTopBarActions}
-          renderMobileTopBarActions={renderMobileTopBarActions}
           renderLayoutFooterExtra={renderLayoutFooterExtra}
-          onDragOver={(e) => {
+          onDragOver={(event) => {
             if (!draggedId) return;
-            e.preventDefault();
+            event.preventDefault();
             setDragOverTarget("topbar");
           }}
           onDragLeave={() => {
             if (dragOverTarget === "topbar") setDragOverTarget(null);
           }}
-          onDrop={(e) => {
-            e.preventDefault();
+          onDrop={(event) => {
+            event.preventDefault();
             if (draggedId) minimizePanel(draggedId);
             setDraggedId(null);
             setDragOverTarget(null);
@@ -760,7 +616,7 @@ export function TilingWorkspace<Id extends string = string>({
           onCloseMobilePanel={(id) => minimizePanel(id, true)}
           onApplyLayout={applyLayoutPreset}
           onSaveAsDefault={
-            onSaveAsDefault ? () => onSaveAsDefault(layout.columns) : undefined
+            onSaveAsDefault ? () => onSaveAsDefault(layout.tree) : undefined
           }
           onResetLayout={handleResetLayout}
         />
@@ -778,84 +634,56 @@ export function TilingWorkspace<Id extends string = string>({
         ) : (
           <div
             ref={containerRef}
-            className="flex min-h-0 flex-1 overflow-x-auto overflow-y-hidden bg-[var(--rtw-bg,#f3eee9)] p-2"
+            className="flex min-h-0 flex-1 overflow-auto bg-[var(--rtw-bg,#f3eee9)] p-2"
           >
-            {layout.columns.map((colIds, colIndex) => {
-              const colPanels = colIds
-                .map((id) => panelMap.get(id))
-                .filter((p): p is NonNullable<typeof p> => Boolean(p));
-              if (colPanels.length === 0) return null;
-
-              const colId = colPanels[0].id;
-              const nextColIds = layout.columns[colIndex + 1];
-              const nextColFirstId = nextColIds?.[0];
-              const nextColTitle = nextColIds
-                ?.map((id) => panelMap.get(id)?.title)
-                .filter(Boolean)
-                .join(" & ");
-
-              return (
-                <WorkspaceColumn
-                  key={colIds.join("-")}
-                  panels={colPanels}
-                  isLastColumn={colIndex === layout.columns.length - 1 && layout.columns.length > 1}
-                  nextColumnFirstId={nextColFirstId}
-                  nextColumnTitle={nextColTitle}
-                  maximizedId={layout.maximizedId}
-                  isColFolded={(layout.colFolds[colId] ?? "open") === "folded"}
-                  folds={layout.folds}
-                  savedWidth={layout.widths[colId]}
-                  heights={layout.heights}
-                  railWidthPx={RAIL_WIDTH_PX}
-                  draggedId={draggedId}
-                  dragOverTarget={
-                    dragOverTarget && dragOverTarget !== "topbar" ? dragOverTarget : null
-                  }
-                  focusedPanelId={focusedPanelId ?? activePanels[0].id}
-                  renderTooltip={renderTooltip}
-                  onFocusPanel={(id) => setFocusedPanelId(id)}
-                  onDragStart={(id) => setDraggedId(id)}
-                  onDragEnd={() => {
-                    setDraggedId(null);
-                    setDragOverTarget(null);
-                  }}
-                  onPanelDragOver={(e, panelId) => {
-                    if (!draggedId || draggedId === panelId) return;
-                    e.preventDefault();
-                    const position = getColumnDropPosition(e);
-                    setDragOverTarget((prev) =>
-                      prev &&
-                      prev !== "topbar" &&
-                      prev.panelId === panelId &&
-                      prev.position === position
-                        ? prev
-                        : { panelId, position },
-                    );
-                  }}
-                  onPanelDragLeave={(panelId) => {
-                    if (
-                      dragOverTarget &&
-                      dragOverTarget !== "topbar" &&
-                      dragOverTarget.panelId === panelId
-                    ) {
-                      setDragOverTarget(null);
-                    }
-                  }}
-                  onPanelDrop={(e, panelId) => {
-                    e.preventDefault();
-                    const position = getColumnDropPosition(e);
-                    if (draggedId) movePanel(draggedId, panelId, position);
-                    setDraggedId(null);
-                    setDragOverTarget(null);
-                  }}
-                  onHeaderDoubleClick={handleHeaderDoubleClick}
-                  onToggleFold={toggleFold}
-                  onMinimize={minimizePanel}
-                  onColResizeStart={handleColResizeStart}
-                  onRowResizeStart={handleRowResizeStart}
-                />
-              );
-            })}
+            {layout.tree && (
+              <WorkspaceLayoutNodeView
+                node={layout.tree}
+                path={[]}
+                parentDirection={null}
+                panels={panelMap}
+                folds={layout.folds}
+                maximizedId={layout.maximizedId}
+                focusedPanelId={focusedPanelId}
+                draggedId={draggedId}
+                dragOverTarget={dragOverTarget && dragOverTarget !== "topbar" ? dragOverTarget : null}
+                renderTooltip={renderTooltip}
+                onFocusPanel={setFocusedPanelId}
+                onDragStart={setDraggedId}
+                onDragEnd={() => {
+                  setDraggedId(null);
+                  setDragOverTarget(null);
+                }}
+                onPanelDragOver={(event, panelId) => {
+                  if (!draggedId || draggedId === panelId) return;
+                  event.preventDefault();
+                  const position = getDropPosition(event);
+                  setDragOverTarget((previous) =>
+                    previous && previous !== "topbar" &&
+                    previous.panelId === panelId && previous.position === position
+                      ? previous
+                      : { panelId, position },
+                  );
+                }}
+                onPanelDragLeave={(panelId) => {
+                  if (
+                    dragOverTarget &&
+                    dragOverTarget !== "topbar" &&
+                    dragOverTarget.panelId === panelId
+                  ) setDragOverTarget(null);
+                }}
+                onPanelDrop={(event, panelId) => {
+                  event.preventDefault();
+                  if (draggedId) movePanel(draggedId, panelId, getDropPosition(event));
+                  setDraggedId(null);
+                  setDragOverTarget(null);
+                }}
+                onToggleFold={toggleFold}
+                onMaximize={toggleMaximize}
+                onMinimize={minimizePanel}
+                onResizeStart={handleResizeStart}
+              />
+            )}
           </div>
         )
       ) : (
@@ -871,17 +699,15 @@ export function TilingWorkspace<Id extends string = string>({
               </p>
             </div>
           ) : (
-            <div
-              className={`flex-1 overflow-y-auto bg-[var(--rtw-surface,#fffdfb)] ${
-                embedded ? "pb-0" : "pb-[60px]"
-              }`}
-            >
+            <div className={`flex-1 overflow-y-auto bg-[var(--rtw-surface,#fffdfb)] ${embedded ? "pb-0" : "pb-[60px]"}`}>
               {activePanels.map((panel) => (
                 <div
                   key={panel.id}
+                  data-panel-id={panel.id}
+                  tabIndex={-1}
                   className={currentMobilePanel.id === panel.id ? "h-full" : "hidden"}
                 >
-                  {panel.render()}
+                  {panel.content}
                 </div>
               ))}
             </div>
@@ -895,22 +721,23 @@ export function TilingWorkspace<Id extends string = string>({
             })
           ) : embedded ? (
             <div className="flex shrink-0 items-center justify-around gap-1 border-t border-[var(--rtw-border,#e7dfd8)] bg-[var(--rtw-surface,#fffdfb)] px-2 py-1.5">
-              {mobileOrderedPanels.map((p) => {
-                const Icon = p.icon;
-                const isActive = currentMobilePanel?.id === p.id;
+              {mobileOrderedPanels.map((panel) => {
+                const isActive = currentMobilePanel?.id === panel.id;
                 return (
                   <button
-                    key={p.id}
+                    key={panel.id}
                     type="button"
-                    onClick={() => handleSelectMobileTab(p.id)}
+                    onClick={() => handleSelectMobileTab(panel.id)}
                     className={`flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors ${
                       isActive
                         ? "bg-[var(--rtw-accent,#602329)] text-[var(--rtw-accent-foreground,#ffffff)]"
                         : "text-[var(--rtw-text-subtle,#71655f)] hover:bg-[var(--rtw-surface-subtle,#f4efe9)]"
                     }`}
                   >
-                    <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-                    <span className="truncate">{p.shortTitle ?? p.title}</span>
+                    <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center">
+                      {panel.icon}
+                    </span>
+                    <span className="truncate">{panel.shortTitle ?? panel.title}</span>
                   </button>
                 );
               })}

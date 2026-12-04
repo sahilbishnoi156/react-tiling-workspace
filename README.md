@@ -1,11 +1,11 @@
 # react-tiling-workspace
 
-A standalone, Tailwind-friendly React tiling workspace with draggable/resizable split columns, vertical panel stacking, layout presets, CSS variable theming, and a GPU-composited SVG liquid-morphing mobile bottom bar.
+A standalone, Tailwind-friendly React tiling workspace with a recursive, draggable/resizable split tree, layout presets, CSS variable theming, and a GPU-composited SVG liquid-morphing mobile bottom bar.
 
 ## Features
 
-- **Drag & Drop Tiling**: Drag panel headers to the left/right edges to create columns, or top/bottom halves to stack vertically. Drag to the top bar to minimize.
-- **Snap-Fold Dividers**: Drag column or row dividers past the snap threshold to fold columns into vertical rails or collapse stacked panels.
+- **Recursive Drag & Drop Tiling**: Drag panel headers to any edge to create nested horizontal (side-by-side) or vertical (stacked) splits. Drag to the top bar to minimize.
+- **Resizable, Foldable Splits**: Resize split siblings, fold panels, maximize and restore panels. Layout trees are limited to four split levels.
 - **Layout Picker Dialog**: Built-in preset arrangements (1–7 panels) with `onSaveAsDefault` and custom footer slots.
 - **Keyboard Shortcuts**: `1–9` focus/restore panels, `F` fold, `M` maximize/restore, `X` minimize, `R` reset layout.
 - **Liquid-Morphing Mobile Bottom Bar**: Responsive `<1024px` navigation with a sliding active indicator and SVG-filleted floating submenu pill (`prefers-reduced-motion` aware).
@@ -29,20 +29,89 @@ Import the default theme variables once in your app CSS:
 import { TilingWorkspace, type WorkspacePanelDef } from "react-tiling-workspace";
 
 const panels: WorkspacePanelDef[] = [
-  { id: "tasks", title: "Tasks", icon: TasksIcon, render: () => <Tasks /> },
-  { id: "notes", title: "Notes", icon: NotesIcon, render: () => <Notes /> },
-  { id: "activity", title: "Activity", icon: ActivityIcon, render: () => <Activity /> },
+  { id: "tasks", title: "Tasks", icon: <TasksIcon />, content: <Tasks /> },
+  { id: "notes", title: "Notes", icon: <NotesIcon />, content: <Notes /> },
+  { id: "activity", title: "Activity", icon: <ActivityIcon />, content: <Activity /> },
 ];
 
 export function App() {
   return (
     <TilingWorkspace
       panels={panels}
-      defaultColumns={[["tasks"], ["notes", "activity"]]}
+      defaultLayout={{
+        type: "split",
+        direction: "horizontal",
+        children: [
+          { type: "panel", id: "tasks" },
+          {
+            type: "split",
+            direction: "vertical",
+            children: [
+              { type: "panel", id: "notes" },
+              { type: "panel", id: "activity" },
+            ],
+          },
+        ],
+      }}
     />
   );
 }
 ```
+
+Each split must contain at least two children. Panel IDs must be unique and refer to declared panels; trees deeper than four split nodes on any root-to-panel path are rejected. Controlled layouts use `WorkspaceLayoutState` with the same recursive node under `tree`, alongside panel `folds` and `maximizedId`. `LayoutPreset.layout` uses the same split shape, with panel leaves expressed as zero-based `{ type: "panel", index }` positions in the active panel order.
+
+## Layout Persistence
+
+Uncontrolled layouts are saved to `localStorage` under `react-tiling-workspace.layout.v2` by default. Pass a custom `storageKey` to isolate workspaces, or `storageKey={null}` to disable persistence. Persisted trees are validated against the current panel IDs and depth limit before being restored. For controlled state, pass `layout` and update it from `onLayoutChange`.
+
+## Next.js App Router
+
+The main entry is a Client Component because the workspace uses interaction, browser storage, and event handlers. Server Components can still provide panel content and icons as React element slots:
+
+```tsx
+// app/workspace/page.tsx — Server Component
+import { TilingWorkspace, type WorkspacePanelDef } from "react-tiling-workspace";
+import { TasksView } from "./TasksView";
+import { TasksIcon } from "./TasksIcon";
+
+const panels: WorkspacePanelDef[] = [
+  { id: "tasks", title: "Tasks", icon: <TasksIcon />, content: <TasksView /> },
+];
+
+export default function WorkspacePage() {
+  return <TilingWorkspace panels={panels} />;
+}
+```
+
+Keep callback props (for example `onSaveAsDefault` and mobile action handlers) inside a Client Component. For server-safe layout helpers and shortcut metadata without importing the interactive UI, use `react-tiling-workspace/server`; shortcut metadata is also available from `react-tiling-workspace/shortcuts`.
+
+Optional UI pieces have their own client entry points: `react-tiling-workspace/mobile`, `react-tiling-workspace/layout-picker`, and `react-tiling-workspace/topbar`. Import only the standalone component you use instead of the full workspace entry.
+
+## Integrating Keyboard Shortcuts
+
+The default shortcuts are exported as metadata so a host app can show them in its own help UI. Disable the workspace's built-in key handling when the host already owns those keys, then connect its command ref to the host's shortcut manager:
+
+```tsx
+import { useRef } from "react";
+import {
+  TilingWorkspace,
+  type WorkspaceCommands,
+  type WorkspacePanelDef,
+} from "react-tiling-workspace";
+
+export function Workspace({ panels }: { panels: WorkspacePanelDef[] }) {
+  const commandsRef = useRef<WorkspaceCommands<string>>(null);
+  return (
+    <TilingWorkspace
+      panels={panels}
+      commandsRef={commandsRef}
+      keyboardShortcuts={false}
+    />
+  );
+}
+```
+
+Use `DEFAULT_WORKSPACE_SHORTCUTS` to populate the existing shortcut UI and call methods such as `commandsRef.current?.toggleFold()` from that UI's registered handlers.
 
 ## CSS Variable Theming
 
@@ -61,7 +130,7 @@ Override any `--rtw-*` variable on `:root` or a wrapper container:
 ## Local Development & Demo
 
 ```bash
-# Build library (ESM + CJS + .d.ts + theme.css)
+# Build the React client, server helpers, optional UI entries, and theme.css
 npm install
 npm run build
 
@@ -69,3 +138,5 @@ npm run build
 npm --prefix demo install
 npm run demo:dev
 ```
+
+`npm run dev` watches the client entry; `npm run dev:server` watches the server-safe entry.

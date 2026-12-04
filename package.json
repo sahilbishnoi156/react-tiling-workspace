@@ -1,6 +1,7 @@
 {
   "name": "react-tiling-workspace",
   "version": "0.1.0",
+  "type": "module",
   "description": "Standalone, Tailwind-friendly React tiling workspace with draggable/resizable split columns, layout presets, CSS variable theming, and a liquid-morphing mobile bottom bar.",
   "keywords": [
     "react",
@@ -16,14 +17,69 @@
   "sideEffects": [
     "**/*.css"
   ],
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/index.d.mts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.mjs",
-      "require": "./dist/index.js"
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./server": {
+      "import": {
+        "types": "./dist/server/server.d.mts",
+        "default": "./dist/server/server.mjs"
+      },
+      "require": {
+        "types": "./dist/server/server.d.cts",
+        "default": "./dist/server/server.cjs"
+      }
+    },
+    "./shortcuts": {
+      "import": {
+        "types": "./dist/server/shortcuts.d.mts",
+        "default": "./dist/server/shortcuts.mjs"
+      },
+      "require": {
+        "types": "./dist/server/shortcuts.d.cts",
+        "default": "./dist/server/shortcuts.cjs"
+      }
+    },
+    "./mobile": {
+      "import": {
+        "types": "./dist/components/mobile.d.mts",
+        "default": "./dist/components/mobile.mjs"
+      },
+      "require": {
+        "types": "./dist/components/mobile.d.cts",
+        "default": "./dist/components/mobile.cjs"
+      }
+    },
+    "./layout-picker": {
+      "import": {
+        "types": "./dist/components/layout-picker.d.mts",
+        "default": "./dist/components/layout-picker.mjs"
+      },
+      "require": {
+        "types": "./dist/components/layout-picker.d.cts",
+        "default": "./dist/components/layout-picker.cjs"
+      }
+    },
+    "./topbar": {
+      "import": {
+        "types": "./dist/components/topbar.d.mts",
+        "default": "./dist/components/topbar.mjs"
+      },
+      "require": {
+        "types": "./dist/components/topbar.d.cts",
+        "default": "./dist/components/topbar.cjs"
+      }
     },
     "./theme.css": "./dist/theme.css"
   },
@@ -33,8 +89,11 @@
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsup",
-    "dev": "tsup --watch",
+    "build": "tsdown && tsdown --config tsdown.server.config.ts && tsdown --config tsdown.components.config.ts",
+    "dev": "tsdown --watch",
+    "dev:server": "tsdown --config tsdown.server.config.ts --watch",
+    "dev:components": "tsdown --config tsdown.components.config.ts --watch",
+    "test": "npm run build && node --test",
     "typecheck": "tsc --noEmit",
     "demo:dev": "npm --prefix demo run dev",
     "demo:build": "npm --prefix demo run build"
@@ -48,7 +107,7 @@
     "@types/react-dom": "^19.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "tsup": "^8.4.0",
+    "tsdown": "^0.23.8",
     "typescript": "^5.7.0"
   }
 }

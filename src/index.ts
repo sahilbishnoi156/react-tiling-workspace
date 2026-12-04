@@ -12,12 +12,23 @@ export {
   type MobileBottomBarItem,
   type MobileBottomBarSubItem,
 } from "./components/MobileBottomBar";
+export { DEFAULT_WORKSPACE_SHORTCUTS, type WorkspaceShortcutDefinition } from "./shortcuts";
+export {
+  getPanelIds,
+  layoutTemplateSignature,
+  layoutTreeSignature,
+  validateLayoutTree,
+} from "./layout";
 export { useIsDesktop } from "./hooks/useIsDesktop";
+export { MAX_WORKSPACE_SPLIT_DEPTH } from "./layout";
 export type {
   WorkspaceIcon,
   FoldState,
   DropPosition,
   WorkspacePanelDef,
+  WorkspaceCommands,
+  WorkspaceLayoutNode,
+  WorkspaceLayoutTemplate,
   WorkspaceLayoutState,
   LayoutPreset,
   TooltipRenderProps,

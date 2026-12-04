@@ -1,49 +1,63 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { LayoutPreset, RenderTooltip } from "../types";
+import type { LayoutPreset, RenderTooltip, WorkspaceLayoutTemplate } from "../types";
+import { layoutTemplateSignature } from "../layout";
 import { BookmarkIcon, CheckIcon, CloseIcon, LayoutIcon } from "./icons";
 import { TooltipSlot } from "./TooltipSlot";
 
+function columnsTemplate(columns: number[]): WorkspaceLayoutTemplate {
+  let index = 0;
+  const columnNodes = columns.map((rowCount) => {
+    const panels = Array.from({ length: rowCount }, () => ({ type: "panel" as const, index: index++ }));
+    return panels.length === 1
+      ? panels[0]
+      : { type: "split" as const, direction: "vertical" as const, children: panels };
+  });
+  return columnNodes.length === 1
+    ? columnNodes[0]
+    : { type: "split", direction: "horizontal", children: columnNodes };
+}
+
 export const DEFAULT_LAYOUT_PRESETS: Record<number, LayoutPreset[]> = {
-  1: [{ id: "1-single", label: "Single focus", columns: [1] }],
+  1: [{ id: "1-single", label: "Single focus", layout: columnsTemplate([1]) }],
   2: [
-    { id: "2-cols", label: "2 Columns", columns: [1, 1] },
-    { id: "2-rows", label: "2 Stacked", columns: [2] },
+    { id: "2-cols", label: "2 Columns", layout: columnsTemplate([1, 1]) },
+    { id: "2-rows", label: "2 Stacked", layout: columnsTemplate([2]) },
   ],
   3: [
-    { id: "3-cols", label: "3 Columns", columns: [1, 1, 1] },
-    { id: "3-1-2", label: "Focus + 2 Stacked", columns: [1, 2] },
-    { id: "3-2-1", label: "2 Stacked + Focus", columns: [2, 1] },
-    { id: "3-rows", label: "3 Stacked", columns: [3] },
+    { id: "3-cols", label: "3 Columns", layout: columnsTemplate([1, 1, 1]) },
+    { id: "3-1-2", label: "Focus + 2 Stacked", layout: columnsTemplate([1, 2]) },
+    { id: "3-2-1", label: "2 Stacked + Focus", layout: columnsTemplate([2, 1]) },
+    { id: "3-rows", label: "3 Stacked", layout: columnsTemplate([3]) },
   ],
   4: [
-    { id: "4-cols", label: "4 Columns", columns: [1, 1, 1, 1] },
-    { id: "4-grid", label: "2 × 2 Grid", columns: [2, 2] },
-    { id: "4-1-1-2", label: "2 Cols + 2 Stacked", columns: [1, 1, 2] },
-    { id: "4-2-1-1", label: "2 Stacked + 2 Cols", columns: [2, 1, 1] },
-    { id: "4-1-3", label: "Focus + 3 Stacked", columns: [1, 3] },
-    { id: "4-3-1", label: "3 Stacked + Focus", columns: [3, 1] },
+    { id: "4-cols", label: "4 Columns", layout: columnsTemplate([1, 1, 1, 1]) },
+    { id: "4-grid", label: "2 × 2 Grid", layout: columnsTemplate([2, 2]) },
+    { id: "4-1-1-2", label: "2 Cols + 2 Stacked", layout: columnsTemplate([1, 1, 2]) },
+    { id: "4-2-1-1", label: "2 Stacked + 2 Cols", layout: columnsTemplate([2, 1, 1]) },
+    { id: "4-1-3", label: "Focus + 3 Stacked", layout: columnsTemplate([1, 3]) },
+    { id: "4-3-1", label: "3 Stacked + Focus", layout: columnsTemplate([3, 1]) },
   ],
   5: [
-    { id: "5-cols", label: "5 Columns", columns: [1, 1, 1, 1, 1] },
-    { id: "5-1-2-2", label: "Focus + 2 × 2", columns: [1, 2, 2] },
-    { id: "5-2-2-1", label: "2 × 2 + Focus", columns: [2, 2, 1] },
-    { id: "5-2-1-2", label: "2 + 1 + 2", columns: [2, 1, 2] },
-    { id: "5-2-3", label: "2 Left + 3 Right", columns: [2, 3] },
-    { id: "5-3-2", label: "3 Left + 2 Right", columns: [3, 2] },
+    { id: "5-cols", label: "5 Columns", layout: columnsTemplate([1, 1, 1, 1, 1]) },
+    { id: "5-1-2-2", label: "Focus + 2 × 2", layout: columnsTemplate([1, 2, 2]) },
+    { id: "5-2-2-1", label: "2 × 2 + Focus", layout: columnsTemplate([2, 2, 1]) },
+    { id: "5-2-1-2", label: "2 + 1 + 2", layout: columnsTemplate([2, 1, 2]) },
+    { id: "5-2-3", label: "2 Left + 3 Right", layout: columnsTemplate([2, 3]) },
+    { id: "5-3-2", label: "3 Left + 2 Right", layout: columnsTemplate([3, 2]) },
   ],
   6: [
-    { id: "6-3x2", label: "3 × 2 Grid", columns: [2, 2, 2] },
-    { id: "6-2x3", label: "2 × 3 Grid", columns: [3, 3] },
-    { id: "6-1-2-3", label: "1 + 2 + 3 Cascade", columns: [1, 2, 3] },
-    { id: "6-1-1-2-2", label: "2 Cols + 2 × 2", columns: [1, 1, 2, 2] },
-    { id: "6-cols", label: "6 Columns", columns: [1, 1, 1, 1, 1, 1] },
+    { id: "6-3x2", label: "3 × 2 Grid", layout: columnsTemplate([2, 2, 2]) },
+    { id: "6-2x3", label: "2 × 3 Grid", layout: columnsTemplate([3, 3]) },
+    { id: "6-1-2-3", label: "1 + 2 + 3 Cascade", layout: columnsTemplate([1, 2, 3]) },
+    { id: "6-1-1-2-2", label: "2 Cols + 2 × 2", layout: columnsTemplate([1, 1, 2, 2]) },
+    { id: "6-cols", label: "6 Columns", layout: columnsTemplate([1, 1, 1, 1, 1, 1]) },
   ],
   7: [
-    { id: "7-2-2-3", label: "2 + 2 + 3", columns: [2, 2, 3] },
-    { id: "7-3-2-2", label: "3 + 2 + 2", columns: [3, 2, 2] },
-    { id: "7-2-3-2", label: "2 + 3 + 2", columns: [2, 3, 2] },
-    { id: "7-1-2-2-2", label: "Focus + Three 2s", columns: [1, 2, 2, 2] },
-    { id: "7-3-4", label: "3 Left + 4 Right", columns: [3, 4] },
+    { id: "7-2-2-3", label: "2 + 2 + 3", layout: columnsTemplate([2, 2, 3]) },
+    { id: "7-3-2-2", label: "3 + 2 + 2", layout: columnsTemplate([3, 2, 2]) },
+    { id: "7-2-3-2", label: "2 + 3 + 2", layout: columnsTemplate([2, 3, 2]) },
+    { id: "7-1-2-2-2", label: "Focus + Three 2s", layout: columnsTemplate([1, 2, 2, 2]) },
+    { id: "7-3-4", label: "3 Left + 4 Right", layout: columnsTemplate([3, 4]) },
   ],
 };
 
@@ -53,9 +67,9 @@ function generateFallbackPresets(count: number): LayoutPreset[] {
   const half = Math.ceil(count / 2);
   const twoCols = [half, count - half].filter((n) => n > 0);
   return [
-    { id: `${count}-cols`, label: `${count} Columns`, columns: cols },
-    { id: `${count}-2cols`, label: `${twoCols.join(" + ")}`, columns: twoCols },
-    { id: `${count}-rows`, label: `${count} Stacked`, columns: [count] },
+    { id: `${count}-cols`, label: `${count} Columns`, layout: columnsTemplate(cols) },
+    { id: `${count}-2cols`, label: `${twoCols.join(" + ")}`, layout: columnsTemplate(twoCols) },
+    { id: `${count}-rows`, label: `${count} Stacked`, layout: columnsTemplate([count]) },
   ];
 }
 
@@ -64,7 +78,7 @@ export type LayoutPickerDialogProps = {
   currentSignature: string;
   maxPanels?: number;
   presets?: Record<number, LayoutPreset[]>;
-  onApplyLayout: (columns: number[]) => void;
+  onApplyLayout: (layout: WorkspaceLayoutTemplate) => void;
   onSaveAsDefault?: () => Promise<void> | void;
   renderFooterExtra?: (ctx: { close: () => void }) => ReactNode;
   renderTooltip?: RenderTooltip;
@@ -118,6 +132,22 @@ export function LayoutPickerDialog({
   }, [open]);
 
   const presets = customPresets[selectedCount] ?? generateFallbackPresets(selectedCount);
+  const renderPreview = (node: WorkspaceLayoutTemplate, current: boolean, key = "root"): ReactNode => {
+    const activeBorder = current
+      ? "border-[var(--rtw-accent,#602329)]/40"
+      : "border-[var(--rtw-border-strong,#dfd6ce)]";
+    if (node.type === "panel") {
+      return <div key={key} className={`min-h-0 min-w-0 flex-1 rounded-sm border bg-[var(--rtw-surface,#fffdfb)] ${activeBorder}`} />;
+    }
+    return (
+      <div
+        key={key}
+        className={`flex min-h-0 min-w-0 flex-1 gap-1.5 ${node.direction === "horizontal" ? "flex-row" : "flex-col"}`}
+      >
+        {node.children.map((child, index) => renderPreview(child, current, `${key}-${index}`))}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -217,14 +247,14 @@ export function LayoutPickerDialog({
               {/* Preset Grid */}
               <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
                 {presets.map((preset) => {
-                  const isCurrent = preset.columns.join("-") === currentSignature;
+                  const isCurrent = layoutTemplateSignature(preset.layout) === currentSignature;
                   return (
                     <button
                       key={preset.id}
                       type="button"
                       aria-label={`Apply ${preset.label}`}
                       onClick={() => {
-                        onApplyLayout(preset.columns);
+                        onApplyLayout(preset.layout);
                         setOpen(false);
                       }}
                       className={`group relative flex h-28 cursor-pointer overflow-hidden rounded-md border bg-[var(--rtw-bg,#f3eee9)] p-2 transition-all sm:h-32 ${
@@ -233,22 +263,7 @@ export function LayoutPickerDialog({
                           : "border-[var(--rtw-border,#e7dfd8)] hover:border-[var(--rtw-accent,#602329)]/60"
                       }`}
                     >
-                      <div className="flex h-full w-full gap-1.5">
-                        {preset.columns.map((rowCount, colIdx) => (
-                          <div key={colIdx} className="flex flex-1 flex-col gap-1.5">
-                            {Array.from({ length: rowCount }).map((_, rowIdx) => (
-                              <div
-                                key={rowIdx}
-                                className={`flex-1 rounded-sm border bg-[var(--rtw-surface,#fffdfb)] ${
-                                  isCurrent
-                                    ? "border-[var(--rtw-accent,#602329)]/40"
-                                    : "border-[var(--rtw-border-strong,#dfd6ce)]"
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        ))}
-                      </div>
+                      <div className="flex h-full w-full">{renderPreview(preset.layout, isCurrent)}</div>
 
                       {isCurrent && (
                         <span className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-[var(--rtw-accent,#602329)] px-2 py-0.5 text-[10px] font-semibold text-[var(--rtw-accent-foreground,#ffffff)] shadow-xs group-hover:opacity-0">

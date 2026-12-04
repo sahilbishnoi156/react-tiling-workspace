@@ -10,28 +10,54 @@ export type FoldState = "open" | "folded";
 
 export type DropPosition = "left" | "right" | "top" | "bottom";
 
+export type WorkspaceLayoutNode<Id extends string = string> =
+  | { type: "panel"; id: Id }
+  | {
+      type: "split";
+      direction: "horizontal" | "vertical";
+      children: WorkspaceLayoutNode<Id>[];
+      /** Relative child sizes. Omitted values distribute space evenly. */
+      sizes?: number[];
+    };
+
+/** Preset leaves reference panels by their zero-based position in the active panel order. */
+export type WorkspaceLayoutTemplate =
+  | { type: "panel"; index: number }
+  | {
+      type: "split";
+      direction: "horizontal" | "vertical";
+      children: WorkspaceLayoutTemplate[];
+    };
+
 export type WorkspacePanelDef<Id extends string = string> = {
   id: Id;
   title: string;
   shortTitle?: string;
-  icon: WorkspaceIcon;
+  icon: ReactNode;
   defaultOpen?: boolean;
-  render: () => ReactNode;
+  content: ReactNode;
 };
 
 export type WorkspaceLayoutState<Id extends string = string> = {
-  columns: Id[][];
-  widths: Partial<Record<Id, number>>;
-  heights: Partial<Record<Id, number>>;
-  colFolds: Partial<Record<Id, FoldState>>;
+  tree: WorkspaceLayoutNode<Id> | null;
   folds: Partial<Record<Id, FoldState>>;
   maximizedId: Id | null;
+};
+
+export type WorkspaceCommands<Id extends string = string> = {
+  focusPanel: (id: Id) => void;
+  getFocusedPanelId: () => Id | null;
+  toggleFold: (id?: Id) => void;
+  toggleMaximize: (id?: Id) => void;
+  minimizePanel: (id?: Id) => void;
+  restorePanel: (id: Id) => void;
+  resetLayout: () => void;
 };
 
 export type LayoutPreset = {
   id: string;
   label: string;
-  columns: number[];
+  layout: WorkspaceLayoutTemplate;
 };
 
 export type TooltipRenderProps = {
