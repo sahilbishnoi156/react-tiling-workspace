@@ -1,0 +1,101 @@
+name: Publish package
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install demo dependencies
+        run: npm ci --prefix demo
+
+      - name: Verify release tag matches package version
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+
+          const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+          const expectedTag = `v${version}`;
+          if (process.env.RELEASE_TAG !== expectedTag) {
+            throw new Error(`Release tag must be ${expectedTag}; received ${process.env.RELEASE_TAG}.`);
+          }
+          if (!/^v\d+\.\d+\.\d+$/.test(process.env.RELEASE_TAG)) {
+            throw new Error("Only stable vX.Y.Z release tags can be published by this workflow.");
+          }
+          NODE
+
+      - name: Validate product-site dispatch credentials
+        if: ${{ vars.PRODUCTS_REPOSITORY != '' }}
+        env:
+          TARGET_REPOSITORY: ${{ vars.PRODUCTS_REPOSITORY }}
+          DISPATCH_TOKEN: ${{ secrets.PRODUCTS_REPOSITORY_DISPATCH_TOKEN }}
+        run: |
+          if [[ -z "$DISPATCH_TOKEN" ]]; then
+            echo "::error::Set the PRODUCTS_REPOSITORY_DISPATCH_TOKEN secret or clear the PRODUCTS_REPOSITORY variable."
+            exit 1
+          fi
+          if [[ ! "$TARGET_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::PRODUCTS_REPOSITORY must use the owner/repository format."
+            exit 1
+          fi
+
+      - name: Type-check library and demo
+        run: npm run lint
+
+      - name: Build package and run tests
+        run: npm test
+
+      - name: Build demo
+        run: npm run demo:build
+
+      - name: Publish to npm
+        run: npm publish --access public
+
+      - name: Notify product-site repository
+        if: ${{ vars.PRODUCTS_REPOSITORY != '' }}
+        env:
+          TARGET_REPOSITORY: ${{ vars.PRODUCTS_REPOSITORY }}
+          DISPATCH_TOKEN: ${{ secrets.PRODUCTS_REPOSITORY_DISPATCH_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          PACKAGE_NAME="$(node --input-type=module -e 'import { readFileSync } from "node:fs"; console.log(JSON.parse(readFileSync("package.json", "utf8")).name)')"
+          PACKAGE_VERSION="${RELEASE_TAG#v}"
+          PAYLOAD="$(jq -n \
+            --arg package "$PACKAGE_NAME" \
+            --arg version "$PACKAGE_VERSION" \
+            '{event_type:"npm-package-published",client_payload:{package:$package,version:$version}}')"
+
+          curl --fail-with-body --silent --show-error \
+            --request POST \
+            --url "https://api.github.com/repos/${TARGET_REPOSITORY}/dispatches" \
+            --header "Accept: application/vnd.github+json" \
+            --header "Authorization: Bearer ${DISPATCH_TOKEN}" \
+            --header "X-GitHub-Api-Version: 2022-11-28" \
+            --data-binary "$PAYLOAD"
+
+      - name: Note missing product-site configuration
+        if: ${{ vars.PRODUCTS_REPOSITORY == '' }}
+        run: echo "::notice::Package published. Set the PRODUCTS_REPOSITORY variable and PRODUCTS_REPOSITORY_DISPATCH_TOKEN secret to notify the product-site repository."

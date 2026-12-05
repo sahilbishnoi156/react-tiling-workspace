@@ -139,4 +139,10 @@ npm --prefix demo install
 npm run demo:dev
 ```
 
-`npm run dev` watches the client entry; `npm run dev:server` watches the server-safe entry.
+`npm run dev` starts the demo's Vite server. Use `npm run dev:lib` to watch the library build, or `npm run dev:server` to watch the server-safe entry.
+
+## Releases
+
+Push a stable tag matching the `package.json` version (for example, `v1.2.3`) to run [the publish workflow](.github/workflows/publish.yml). It installs dependencies, type-checks, runs the test/build suite, builds the demo, and publishes the package to npm. Configure npm trusted publishing for this repository and the `publish.yml` workflow before creating a release tag.
+
+To notify a separate products-site repository after publishing, set the `PRODUCTS_REPOSITORY` Actions variable to its `owner/repository` name and add a `PRODUCTS_REPOSITORY_DISPATCH_TOKEN` Actions secret using a fine-grained token with **Contents: read and write** permission on that repository. The site repository must handle the `npm-package-published` `repository_dispatch` event, update the package version and lockfile, and open a pull request. If the variable is unset, the package is published without notifying another repository.
