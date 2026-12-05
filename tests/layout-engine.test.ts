@@ -3,14 +3,19 @@ import test from "node:test";
 import {
   computeResizeStep,
   equalizeSplitAtPath,
+  getResponsiveCompactAxis,
+  growSplitChildWeightsToMinimum,
   HORIZONTAL_FOLD_SNAP_PX,
+  HORIZONTAL_MIN_OPEN_PX,
   HORIZONTAL_UNFOLD_THRESHOLD_PX,
   insertBesidePanel,
   isNodeFolded,
   normalizeLayoutTree,
+  setSplitChildWeightsAtPath,
   setNodeFoldState,
   splitDepth,
   VERTICAL_FOLD_SNAP_PX,
+  VERTICAL_MIN_OPEN_PX,
   VERTICAL_UNFOLD_THRESHOLD_PX,
 } from "../src/layout.ts";
 import type { WorkspaceLayoutNode } from "../src/types";
@@ -80,6 +85,69 @@ test("isNodeFolded recursively reports folded state for nested splits", () => {
     notes: "folded",
     metrics: "folded",
   });
+});
+
+test("getResponsiveCompactAxis compacts panels below either open-size threshold", () => {
+  assert.equal(getResponsiveCompactAxis(HORIZONTAL_MIN_OPEN_PX - 1, 200), "horizontal");
+  assert.equal(getResponsiveCompactAxis(200, VERTICAL_MIN_OPEN_PX - 1), "vertical");
+  assert.equal(getResponsiveCompactAxis(HORIZONTAL_MIN_OPEN_PX, VERTICAL_MIN_OPEN_PX), null);
+});
+
+test("growSplitChildWeightsToMinimum takes space from the sibling with the most spare room", () => {
+  const weights = growSplitChildWeightsToMinimum(
+    [1, 1, 1],
+    [200, 150, 300],
+    [false, false, false],
+    0,
+    240,
+  );
+
+  assert.ok(weights);
+  const scale = 3 / 650;
+  assert.ok(Math.abs(weights[0] - 240 * scale) < 1e-8);
+  assert.ok(Math.abs(weights[1] - 150 * scale) < 1e-8);
+  assert.ok(Math.abs(weights[2] - 260 * scale) < 1e-8);
+});
+
+test("growSplitChildWeightsToMinimum preserves donor minimum while adding a restore buffer", () => {
+  const weights = growSplitChildWeightsToMinimum(
+    [1, 1, 1],
+    [200, 90, 300],
+    [false, false, false],
+    1,
+    96,
+    92,
+  );
+
+  assert.ok(weights);
+  const scale = 3 / 590;
+  assert.ok(Math.abs(weights[0] - 200 * scale) < 1e-8);
+  assert.ok(Math.abs(weights[1] - 96 * scale) < 1e-8);
+  assert.ok(Math.abs(weights[2] - 294 * scale) < 1e-8);
+});
+
+test("setSplitChildWeightsAtPath updates the selected nested split", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    children: [
+      { type: "panel", id: "tasks" },
+      {
+        type: "split",
+        direction: "vertical",
+        sizes: [1, 1],
+        children: [
+          { type: "panel", id: "notes" },
+          { type: "panel", id: "activity" },
+        ],
+      },
+    ],
+  };
+
+  const updated = setSplitChildWeightsAtPath(tree, [1], [3, 1]);
+  assert.equal(updated.type, "split");
+  assert.equal(updated.children[1].type, "split");
+  assert.deepEqual(updated.children[1].sizes, [3, 1]);
 });
 
 test("computeResizeStep snap-folds a horizontal panel and preserves fold-point proportions", () => {

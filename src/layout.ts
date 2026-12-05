@@ -16,6 +16,15 @@ export const HORIZONTAL_MIN_OPEN_PX = 120;
 export const VERTICAL_MIN_OPEN_PX = 92;
 export const FOLD_APPROACH_MARGIN_PX = 38;
 
+export function getResponsiveCompactAxis(
+  widthPx: number,
+  heightPx: number,
+): "horizontal" | "vertical" | null {
+  if (widthPx < HORIZONTAL_MIN_OPEN_PX) return "horizontal";
+  if (heightPx < VERTICAL_MIN_OPEN_PX) return "vertical";
+  return null;
+}
+
 export function getPanelIds<Id extends string>(
   tree: WorkspaceLayoutNode<Id> | null | undefined,
 ): Id[] {
@@ -267,6 +276,85 @@ export function resizeSplitAtPath<Id extends string>(
         : child,
     ),
   };
+}
+
+export function setSplitChildWeightsAtPath<Id extends string>(
+  node: WorkspaceLayoutNode<Id>,
+  path: number[],
+  weights: readonly number[],
+): WorkspaceLayoutNode<Id> {
+  if (path.length === 0) {
+    if (node.type !== "split" || weights.length !== node.children.length) return node;
+    return { ...node, sizes: weights.map((weight) => Math.max(0.05, weight)) };
+  }
+  if (node.type !== "split") return node;
+  const [head, ...tail] = path;
+  return {
+    ...node,
+    children: node.children.map((child, childIndex) =>
+      childIndex === head ? setSplitChildWeightsAtPath(child, tail, weights) : child,
+    ),
+  };
+}
+
+export function growSplitChildWeightsToMinimum(
+  weights: readonly number[],
+  sizesPx: readonly number[],
+  foldedChildren: readonly boolean[],
+  targetIndex: number,
+  minimumTargetPx: number,
+  minimumDonorPx = minimumTargetPx,
+): number[] | null {
+  if (
+    weights.length !== sizesPx.length ||
+    sizesPx.length !== foldedChildren.length ||
+    targetIndex < 0 ||
+    targetIndex >= sizesPx.length ||
+    foldedChildren[targetIndex]
+  ) {
+    return null;
+  }
+
+  const neededPx = minimumTargetPx - sizesPx[targetIndex];
+  if (neededPx <= 0) return null;
+
+  const desiredSizes = [...sizesPx];
+  const donors = sizesPx
+    .map((size, index) => ({
+      index,
+      spare: !foldedChildren[index] && index !== targetIndex
+        ? Math.max(0, size - minimumDonorPx)
+        : 0,
+    }))
+    .filter((donor) => donor.spare > 0)
+    .sort((a, b) => b.spare - a.spare);
+
+  let remainingPx = neededPx;
+  for (const donor of donors) {
+    const contribution = Math.min(remainingPx, donor.spare);
+    desiredSizes[donor.index] -= contribution;
+    remainingPx -= contribution;
+    if (remainingPx <= 0) break;
+  }
+
+  const transferredPx = neededPx - remainingPx;
+  if (transferredPx <= 0) return null;
+  desiredSizes[targetIndex] += transferredPx;
+
+  const openWeightTotal = weights.reduce(
+    (total, weight, index) => total + (foldedChildren[index] ? 0 : weight),
+    0,
+  );
+  const openSizeTotal = sizesPx.reduce(
+    (total, size, index) => total + (foldedChildren[index] ? 0 : size),
+    0,
+  );
+  if (openWeightTotal <= 0 || openSizeTotal <= 0) return null;
+
+  const weightPerPixel = openWeightTotal / openSizeTotal;
+  return weights.map((weight, index) =>
+    foldedChildren[index] ? weight : desiredSizes[index] * weightPerPixel,
+  );
 }
 
 export function equalizeSplitAtPath<Id extends string>(

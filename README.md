@@ -5,7 +5,7 @@ A standalone, Tailwind-friendly React tiling workspace with a recursive, draggab
 ## Features
 
 - **Recursive Drag & Drop Tiling**: Drag panel headers to any edge to create nested horizontal (side-by-side) or vertical (stacked) splits. Drag to the top bar to minimize.
-- **Resizable, Foldable Splits**: Resize split siblings, fold panels, maximize and restore panels. When a panel snaps closed, unaffected siblings keep their size while the open neighbor absorbs the freed space. Layout trees are limited to four split levels.
+- **Resizable, Foldable Splits**: Resize split siblings, fold panels, maximize and restore panels. When a panel snaps closed, unaffected siblings keep their size while the open neighbor absorbs the freed space. Panels switch to a compact, clickable rail or bar when their available width or height is too small to use comfortably; titles and actions remain visible where space permits, and clicking restores reading size by borrowing from the sibling with the most spare room. Layout trees are limited to four split levels.
 - **Layout Picker Dialog**: Built-in preset arrangements (1–7 panels) with `onSaveAsDefault` and custom footer slots.
 - **Keyboard Shortcuts**: `1–9` focus/restore panels, `F` fold, `M` maximize/restore, `X` minimize, `R` reset layout.
 - **Liquid-Morphing Mobile Bottom Bar**: Responsive `<1024px` navigation with a sliding active indicator and SVG-filleted floating submenu pill (`prefers-reduced-motion` aware).
