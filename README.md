@@ -134,12 +134,12 @@ Override any `--rtw-*` variable on `:root` or a wrapper container:
 npm install
 npm run build
 
-# Run interactive Vite playground
+# Run the development playground (workspace preview, viewport sizes, themes, and source)
 npm --prefix demo install
 npm run demo:dev
 ```
 
-`npm run dev` starts the demo's Vite server. Use `npm run dev:lib` to watch the library build, or `npm run dev:server` to watch the server-safe entry.
+`npm run dev` starts the demo's Vite server. The playground is for developing and inspecting the workspace component; the product website is maintained separately. Use `npm run dev:lib` to watch the library build, or `npm run dev:server` to watch the server-safe entry.
 
 ## Releases
 

@@ -91,7 +91,7 @@ export function ComponentPreview({ activeTheme }: { activeTheme: ThemePreset }) 
   const previewUrl = `?preview=1&theme=${encodeURIComponent(activeTheme.id)}`;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) shadow-(--rtw-shadow-panel)">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) shadow-(--rtw-shadow-panel)">
       {/* Shadcn-style Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-(--rtw-border-muted) bg-(--rtw-surface-header) px-4 py-2.5">
         <div className="flex items-center gap-2">
@@ -185,10 +185,10 @@ export function ComponentPreview({ activeTheme }: { activeTheme: ThemePreset }) 
         </div>
       </div>
 
-      {/* Outer Preview / Code Stage (h-210) */}
+      {/* Outer Preview / Code Stage */}
       {viewMode === "preview" ? (
         <div
-          className="relative flex h-210 items-center justify-center overflow-auto p-3 sm:p-5"
+          className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-3 sm:p-5"
           style={{
             backgroundImage:
               "radial-gradient(color-mix(in srgb, var(--rtw-border-strong) 45%, transparent) 1px, transparent 1px)",
@@ -228,7 +228,7 @@ export function ComponentPreview({ activeTheme }: { activeTheme: ThemePreset }) 
           )}
         </div>
       ) : (
-        <CodeBlock className="flex h-210 flex-col rounded-none border-0">
+        <CodeBlock className="flex min-h-0 flex-1 flex-col rounded-none border-0">
           <CodeBlockHeader>
             <CodeBlockTitle>src/components/WorkspaceShowcase.tsx</CodeBlockTitle>
             <CodeBlockActions>
