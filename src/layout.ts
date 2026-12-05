@@ -187,12 +187,22 @@ export function removePanel<Id extends string>(
   id: Id,
 ): WorkspaceLayoutNode<Id> | null {
   if (node.type === "panel") return node.id === id ? null : node;
-  const children = node.children
-    .map((child) => removePanel(child, id))
-    .filter((child): child is WorkspaceLayoutNode<Id> => child !== null);
-  if (children.length === 0) return null;
-  if (children.length === 1) return children[0];
-  return normalizeLayoutTree({ ...node, children, sizes: undefined });
+  const nextChildren: WorkspaceLayoutNode<Id>[] = [];
+  const nextSizes: number[] = [];
+  for (let i = 0; i < node.children.length; i += 1) {
+    const child = removePanel(node.children[i], id);
+    if (child !== null) {
+      nextChildren.push(child);
+      nextSizes.push(node.sizes?.[i] ?? 1);
+    }
+  }
+  if (nextChildren.length === 0) return null;
+  if (nextChildren.length === 1) return nextChildren[0];
+  return normalizeLayoutTree({
+    ...node,
+    children: nextChildren,
+    sizes: node.sizes ? nextSizes : undefined,
+  });
 }
 
 export function insertAtPanel<Id extends string>(
@@ -206,7 +216,7 @@ export function insertAtPanel<Id extends string>(
   return normalizeLayoutTree({
     ...node,
     children: node.children.map((child) => insertAtPanel(child, targetId, inserted)),
-    sizes: undefined,
+    sizes: node.sizes,
   });
 }
 
@@ -233,8 +243,27 @@ export function insertBesidePanel<Id extends string>(
     children: node.children.map((child) =>
       insertBesidePanel(child, targetId, sourceId, position),
     ),
-    sizes: undefined,
+    sizes: node.sizes,
   });
+}
+
+export function movePanelInTree<Id extends string>(
+  tree: WorkspaceLayoutNode<Id> | null | undefined,
+  sourceId: Id,
+  targetId: Id,
+  position: "left" | "right" | "top" | "bottom",
+  knownIds: ReadonlySet<Id>,
+): WorkspaceLayoutNode<Id> | null {
+  if (!tree || sourceId === targetId) return null;
+  const stripped = removePanel(tree, sourceId);
+  if (!stripped) {
+    return { type: "panel", id: sourceId };
+  }
+  const candidate = insertBesidePanel(stripped, targetId, sourceId, position);
+  if (splitDepth(candidate) > MAX_WORKSPACE_SPLIT_DEPTH || !validateLayoutTree(candidate, knownIds)) {
+    return null;
+  }
+  return candidate;
 }
 
 export function getSplitAtPath<Id extends string>(
@@ -494,28 +523,49 @@ export function computeResizeStep<Id extends string>({
   };
 
   // Check both sides before snapping either one: both siblings may be folded.
-  if (firstFolded && rawFirstPx >= unfoldThreshold) {
-    const nextFolds = setNodeFoldState(first, folds, "open");
-    const openFirst = Math.max(minOpenPx, rawFirstPx);
-    const openSecond = Math.max(minOpenPx, totalPx - openFirst);
+  const unfoldChild = (side: "first" | "second"): ComputeResizeStepResult<Id> => {
+    const targetChild = side === "first" ? first : second;
+    const nextFolds = setNodeFoldState(targetChild, folds, "open");
+    if (firstFolded && secondFolded && pairTotalWeight < 1) {
+      // Both siblings were previously snap-folded to tiny weights; give the newly
+      // unfolded child a full unit weight while keeping the still-folded sibling small.
+      const unfoldedWeight = Math.max(1, pairTotalWeight);
+      const stillFoldedWeight = side === "first" ? pairSecondWeight : pairFirstWeight;
+      return {
+        tree: setSplitPairWeightsAtPath(
+          tree,
+          path,
+          index,
+          side === "first" ? unfoldedWeight : stillFoldedWeight,
+          side === "second" ? unfoldedWeight : stillFoldedWeight,
+        ),
+        folds: nextFolds,
+        nearFoldSide: null,
+        snappedSide: null,
+      };
+    }
+    const openTarget = Math.max(minOpenPx, side === "first" ? rawFirstPx : rawSecondPx);
+    const openSibling = Math.max(minOpenPx, totalPx - openTarget);
     return {
-      tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
+      tree: resizeSplitAtPath(
+        tree,
+        path,
+        index,
+        side === "first" ? openTarget : openSibling,
+        side === "second" ? openTarget : openSibling,
+      ),
       folds: nextFolds,
       nearFoldSide: null,
       snappedSide: null,
     };
+  };
+
+  if (firstFolded && rawFirstPx >= unfoldThreshold) {
+    return unfoldChild("first");
   }
 
   if (secondFolded && rawSecondPx >= unfoldThreshold) {
-    const nextFolds = setNodeFoldState(second, folds, "open");
-    const openSecond = Math.max(minOpenPx, rawSecondPx);
-    const openFirst = Math.max(minOpenPx, totalPx - openSecond);
-    return {
-      tree: resizeSplitAtPath(tree, path, index, openFirst, openSecond),
-      folds: nextFolds,
-      nearFoldSide: null,
-      snappedSide: null,
-    };
+    return unfoldChild("second");
   }
 
   if (firstFolded) {
@@ -534,15 +584,19 @@ export function computeResizeStep<Id extends string>({
     return foldChild("second");
   }
 
-  // Normal live resize while open
-  const clampedFirst = Math.max(snapThreshold + 4, Math.min(totalPx - snapThreshold - 4, rawFirstPx));
-  const clampedSecond = Math.max(snapThreshold + 4, totalPx - clampedFirst);
+  // Normal live resize while open. When totalPx is too narrow for both children to
+  // stay above snapThreshold + 4, scale the minimum clamp so resizing doesn't lock at 50/50.
+  const minClampPx = Math.min(snapThreshold + 4, Math.max(1, Math.floor(totalPx * 0.25)));
+  const clampedFirst = Math.max(minClampPx, Math.min(totalPx - minClampPx, rawFirstPx));
+  const clampedSecond = Math.max(minClampPx, totalPx - clampedFirst);
 
   let nearFoldSide: "first" | "second" | null = null;
-  if (rawFirstPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
-    nearFoldSide = "first";
-  } else if (rawSecondPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
-    nearFoldSide = "second";
+  if (totalPx > snapThreshold * 1.6) {
+    if (rawFirstPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
+      nearFoldSide = "first";
+    } else if (rawSecondPx <= snapThreshold + FOLD_APPROACH_MARGIN_PX) {
+      nearFoldSide = "second";
+    }
   }
 
   return {
@@ -550,6 +604,62 @@ export function computeResizeStep<Id extends string>({
     folds,
     nearFoldSide,
     snappedSide: null,
+  };
+}
+
+export function computeKeyboardResizeStep<Id extends string>({
+  tree,
+  folds,
+  path,
+  index,
+  deltaRatio,
+}: {
+  tree: WorkspaceLayoutNode<Id>;
+  folds: Partial<Record<Id, FoldState>>;
+  path: number[];
+  index: number;
+  deltaRatio: number;
+}): { tree: WorkspaceLayoutNode<Id>; folds: Partial<Record<Id, FoldState>> } {
+  const split = getSplitAtPath(tree, path);
+  if (!split || split.type !== "split") return { tree, folds };
+  const first = split.children[index];
+  const second = split.children[index + 1];
+  if (!first || !second) return { tree, folds };
+
+  const firstFolded = isNodeFolded(first, folds);
+  const secondFolded = isNodeFolded(second, folds);
+  const sizes = split.children.map((_, i) => split.sizes?.[i] ?? 1);
+  const firstWeight = sizes[index] ?? 1;
+  const secondWeight = sizes[index + 1] ?? 1;
+  const total = firstWeight + secondWeight;
+
+  if (firstFolded) {
+    if (deltaRatio <= 0) return { tree, folds };
+    const nextFolds = setNodeFoldState(first, folds, "open");
+    const nextFirst = Math.max(total * 0.25, firstWeight);
+    const nextSecond = Math.max(0.15, secondFolded ? secondWeight : total - nextFirst);
+    return {
+      tree: setSplitPairWeightsAtPath(tree, path, index, nextFirst, nextSecond),
+      folds: nextFolds,
+    };
+  }
+
+  if (secondFolded) {
+    if (deltaRatio >= 0) return { tree, folds };
+    const nextFolds = setNodeFoldState(second, folds, "open");
+    const nextSecond = Math.max(total * 0.25, secondWeight);
+    const nextFirst = Math.max(0.15, total - nextSecond);
+    return {
+      tree: setSplitPairWeightsAtPath(tree, path, index, nextFirst, nextSecond),
+      folds: nextFolds,
+    };
+  }
+
+  const nextFirst = Math.max(total * 0.15, Math.min(total * 0.85, firstWeight + total * deltaRatio));
+  const nextSecond = total - nextFirst;
+  return {
+    tree: resizeSplitAtPath(tree, path, index, nextFirst, nextSecond),
+    folds,
   };
 }
 

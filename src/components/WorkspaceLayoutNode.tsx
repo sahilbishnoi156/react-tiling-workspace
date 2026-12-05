@@ -87,6 +87,12 @@ function nodeContains<Id extends string>(node: LayoutNode<Id>, id: Id): boolean 
     : node.children.some((child) => nodeContains(child, id));
 }
 
+function countNodePanels<Id extends string>(node: LayoutNode<Id>): number {
+  return node.type === "panel"
+    ? 1
+    : node.children.reduce((total, child) => total + countNodePanels(child), 0);
+}
+
 function getDropLabel(position: DropPosition): string {
   switch (position) {
     case "left":
@@ -98,6 +104,61 @@ function getDropLabel(position: DropPosition): string {
     case "bottom":
       return "Stack Below";
   }
+}
+
+function DropZoneOverlay({
+  position,
+  compact = false,
+  showLabel = true,
+}: {
+  position: DropPosition;
+  compact?: boolean;
+  showLabel?: boolean;
+}) {
+  if (compact) {
+    const positionClasses =
+      position === "left"
+        ? "inset-y-1 left-1 w-[calc(44%-0.25rem)] border-l-[3px]"
+        : position === "right"
+          ? "inset-y-1 right-1 w-[calc(44%-0.25rem)] border-r-[3px]"
+          : position === "top"
+            ? "inset-x-1 top-1 h-[calc(44%-0.25rem)] border-t-[3px]"
+            : "inset-x-1 bottom-1 h-[calc(44%-0.25rem)] border-b-[3px]";
+
+    return (
+      <div
+        aria-hidden="true"
+        data-drop-position={position}
+        className={`rtw-animate-drop pointer-events-none absolute z-30 flex items-center justify-center rounded-lg border border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint-strong,rgba(99,102,241,0.22))] ${positionClasses}`}
+      >
+        {showLabel && (
+          <span className="truncate rounded bg-[var(--rtw-accent,#6366f1)] px-1.5 py-0.5 text-[10px] font-semibold tracking-tight text-[var(--rtw-accent-foreground,#ffffff)] shadow-sm">
+            {getDropLabel(position)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      data-drop-position={position}
+      className={`rtw-animate-drop pointer-events-none absolute z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint-strong,rgba(99,102,241,0.2))] backdrop-blur-[2px] ${
+        position === "left"
+          ? "inset-y-2 left-2 w-[calc(38%-0.5rem)]"
+          : position === "right"
+            ? "inset-y-2 right-2 w-[calc(38%-0.5rem)]"
+            : position === "top"
+              ? "inset-x-2 top-2 h-[calc(46%-0.5rem)]"
+              : "inset-x-2 bottom-2 h-[calc(46%-0.5rem)]"
+      }`}
+    >
+      <span className="rounded-lg bg-[var(--rtw-accent,#6366f1)] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[var(--rtw-accent-foreground,#ffffff)] shadow-md">
+        {getDropLabel(position)}
+      </span>
+    </div>
+  );
 }
 
 export function WorkspaceLayoutNodeView<Id extends string>({
@@ -131,16 +192,21 @@ export function WorkspaceLayoutNodeView<Id extends string>({
   const panelElementRef = useRef<HTMLElement | null>(null);
   const [panelSize, setPanelSize] = useState<{ width: number; height: number } | null>(null);
   const pathKey = path.join(".");
+  const panelNodeId = node.type === "panel" ? node.id : "";
+  const containsMaximized = maximizedId !== null && nodeContains(node, maximizedId);
+  const hidden = maximizedId !== null && !containsMaximized;
 
   useEffect(() => {
     const panelElement = panelElementRef.current;
-    if (!panelElement || typeof ResizeObserver === "undefined") {
-      setPanelSize(null);
+    if (!panelElement || typeof ResizeObserver === "undefined" || hidden) {
+      if (!hidden) setPanelSize(null);
       return;
     }
 
     const updatePanelSize = () => {
       const rect = panelElement.getBoundingClientRect();
+      // Ignore 0x0 measurements when hidden inside a non-maximized branch.
+      if (rect.width === 0 && rect.height === 0) return;
       setPanelSize((previous) =>
         previous?.width === rect.width && previous.height === rect.height
           ? previous
@@ -152,15 +218,17 @@ export function WorkspaceLayoutNodeView<Id extends string>({
     const observer = new ResizeObserver(updatePanelSize);
     observer.observe(panelElement);
     return () => observer.disconnect();
-  }, [node.type, pathKey]);
-
-  const containsMaximized = maximizedId !== null && nodeContains(node, maximizedId);
-  const hidden = maximizedId !== null && !containsMaximized;
+  }, [node.type, panelNodeId, pathKey, hidden]);
 
   if (node.type === "split") {
     const sizes = node.children.map((_, index) => node.sizes?.[index] ?? 1);
     const isInsideHorizontalRail = collapsedAxis === "horizontal";
     const isInsideVerticalBar = collapsedAxis === "vertical";
+    const renderDirection = isInsideHorizontalRail
+      ? "vertical"
+      : isInsideVerticalBar
+        ? "horizontal"
+        : node.direction;
 
     const handleDividerKeyDown = (
       event: KeyboardEvent<HTMLDivElement>,
@@ -194,7 +262,8 @@ export function WorkspaceLayoutNodeView<Id extends string>({
     return (
       <div
         data-layout-path={pathKey}
-        className={`flex min-h-0 min-w-0 ${node.direction === "horizontal" ? "flex-row" : "flex-col"} ${
+        data-render-direction={renderDirection}
+        className={`flex min-h-0 min-w-0 ${renderDirection === "horizontal" ? "flex-row" : "flex-col"} ${
           isInsideHorizontalRail || isInsideVerticalBar ? "gap-1.5" : ""
         } ${hidden ? "hidden" : ""}`}
         style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
@@ -219,7 +288,12 @@ export function WorkspaceLayoutNodeView<Id extends string>({
             : containsMaximized
               ? { flex: "1 1 0%", minWidth: 0, minHeight: 0, overflow: "hidden" }
               : isInsideHorizontalRail || isInsideVerticalBar
-                ? { flex: "1 1 0%", minWidth: 0, minHeight: 0, overflow: "hidden" }
+                ? {
+                    flex: `${countNodePanels(child)} 1 0%`,
+                    minWidth: 0,
+                    minHeight: 0,
+                    overflow: "hidden",
+                  }
                 : shouldCollapseSlot
                   ? node.direction === "horizontal"
                     ? {
@@ -354,17 +428,24 @@ export function WorkspaceLayoutNodeView<Id extends string>({
   const isDropTarget = dragOverTarget?.panelId === node.id && draggedId !== node.id;
   const dropPosition = isDropTarget ? dragOverTarget.position : null;
   const responsiveCompactAxis =
-    panelSize && !folded && !isMaximized
+    panelSize && !folded && !isMaximized && !hidden && panelSize.width > 0 && panelSize.height > 0
       ? getResponsiveCompactAxis(panelSize.width, panelSize.height)
       : null;
   const compactButtonSize = panelSize
     ? Math.max(16, Math.min(32, Math.floor(Math.min(panelSize.width, panelSize.height) - 4)))
     : 24;
-  const showVerticalRailDetails = !panelSize || panelSize.height >= 160;
+  const showVerticalRailDetails =
+    !panelSize || (panelSize.height >= 160 && panelSize.width >= 38);
+  const showFoldedBarTitle =
+    !panelSize || (panelSize.width >= 150 && panelSize.height >= 36);
+  const showFoldedBarActions =
+    !panelSize || (panelSize.width >= 240 && panelSize.height >= 36);
   const showCompactBarTitle =
     Boolean(panelSize) && panelSize!.width >= 150 && panelSize!.height >= 44;
   const showCompactBarActions =
     Boolean(panelSize) && panelSize!.width >= 280 && panelSize!.height >= 48;
+  const showCompactDropLabel =
+    !panelSize || (panelSize.width >= 110 && panelSize.height >= 40);
 
   // Determine visual fold orientation cleanly from collapsedAxis (or direct parentDirection)
   const effectiveAxis = collapsedAxis ?? parentDirection ?? "vertical";
@@ -374,6 +455,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
   const foldLabel = folded ? `Unfold ${panel.title}` : `Fold ${panel.title}`;
   const maximizeLabel = isMaximized ? `Restore ${panel.title}` : `Maximize ${panel.title}`;
   const foldDirectionIsHorizontal = parentDirection === "horizontal";
+  const canFold = !isMaximized && parentDirection !== null;
 
   const handleHeaderDragStart = (event: DragEvent<HTMLElement>) => {
     event.dataTransfer.effectAllowed = "move";
@@ -396,11 +478,12 @@ export function WorkspaceLayoutNodeView<Id extends string>({
         tabIndex={-1}
         onMouseDown={() => onFocusPanel(node.id)}
         onFocusCapture={() => onFocusPanel(node.id)}
+        onClick={() => onToggleFold(node.id)}
         onDragOver={(event) => onPanelDragOver(event, node.id)}
         onDragLeave={(event) => onPanelDragLeave(event, node.id)}
         onDrop={(event) => onPanelDrop(event, node.id)}
         style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
-        className={`group/rail relative flex min-h-0 flex-col items-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,box-shadow,opacity] duration-150 ${
+        className={`group/rail relative flex min-h-0 cursor-pointer flex-col items-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,box-shadow,opacity] duration-150 ${
           showVerticalRailDetails ? "justify-between py-2" : "justify-center p-1"
         } ${
           isBeingDragged ? "opacity-45" : "opacity-100"
@@ -419,6 +502,10 @@ export function WorkspaceLayoutNodeView<Id extends string>({
           />
         )}
 
+        {dropPosition && (
+          <DropZoneOverlay position={dropPosition} compact showLabel={false} />
+        )}
+
         <div
           draggable
           onDragStart={handleHeaderDragStart}
@@ -428,7 +515,10 @@ export function WorkspaceLayoutNodeView<Id extends string>({
           <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]} side="right">
             <button
               type="button"
-              onClick={() => onToggleFold(node.id)}
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleFold(node.id);
+              }}
               aria-label={foldLabel}
               style={{
                 width: showVerticalRailDetails ? 32 : compactButtonSize,
@@ -449,7 +539,10 @@ export function WorkspaceLayoutNodeView<Id extends string>({
             draggable
             onDragStart={handleHeaderDragStart}
             onDragEnd={onDragEnd}
-            onClick={() => onToggleFold(node.id)}
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleFold(node.id);
+            }}
             aria-label={`Expand ${panel.title}`}
             title={`Click to expand ${panel.title} · Drag to move`}
             className="flex min-h-0 flex-1 w-full cursor-pointer items-center justify-center overflow-hidden px-1 py-2 text-[var(--rtw-text-muted,#475569)] transition-colors hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--rtw-accent,#6366f1)]"
@@ -462,36 +555,45 @@ export function WorkspaceLayoutNodeView<Id extends string>({
 
         {showVerticalRailDetails && (
           <div className="flex shrink-0 flex-col items-center gap-1">
-          <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]} side="right">
-            <button
-              type="button"
-              onClick={() => onToggleFold(node.id)}
-              aria-label={`Unfold ${panel.title} rail`}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-accent,#6366f1)]"
-            >
-              <PanelUnfoldHorizontalIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-          <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]} side="right">
-            <button
-              type="button"
-              onClick={() => onMaximize(node.id)}
-              aria-label={maximizeLabel}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
-            >
-              <MaximizeIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-          <TooltipSlot renderTooltip={renderTooltip} label={`Dock ${panel.title}`} shortcut={["X"]} side="right">
-            <button
-              type="button"
-              onClick={() => onMinimize(node.id)}
-              aria-label={`Minimize ${panel.title}`}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
-            >
-              <DockIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
+            <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]} side="right">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleFold(node.id);
+                }}
+                aria-label={`Unfold ${panel.title} rail`}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-accent,#6366f1)]"
+              >
+                <PanelUnfoldHorizontalIcon className="size-3.5" />
+              </button>
+            </TooltipSlot>
+            <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]} side="right">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMaximize(node.id);
+                }}
+                aria-label={maximizeLabel}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
+              >
+                <MaximizeIcon className="size-3.5" />
+              </button>
+            </TooltipSlot>
+            <TooltipSlot renderTooltip={renderTooltip} label={`Dock ${panel.title}`} shortcut={["X"]} side="right">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMinimize(node.id);
+                }}
+                aria-label={`Minimize ${panel.title}`}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
+              >
+                <DockIcon className="size-3.5" />
+              </button>
+            </TooltipSlot>
           </div>
         )}
       </section>
@@ -509,11 +611,14 @@ export function WorkspaceLayoutNodeView<Id extends string>({
         tabIndex={-1}
         onMouseDown={() => onFocusPanel(node.id)}
         onFocusCapture={() => onFocusPanel(node.id)}
+        onClick={() => onToggleFold(node.id)}
         onDragOver={(event) => onPanelDragOver(event, node.id)}
         onDragLeave={(event) => onPanelDragLeave(event, node.id)}
         onDrop={(event) => onPanelDrop(event, node.id)}
         style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
-        className={`relative flex h-full items-center justify-between gap-2 overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,opacity] duration-150 ${
+        className={`relative flex h-full cursor-pointer items-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,opacity] duration-150 ${
+          showFoldedBarTitle ? "justify-between gap-2 px-2.5" : "justify-center p-1"
+        } ${
           isBeingDragged ? "opacity-45" : "opacity-100"
         } ${
           isDropTarget
@@ -523,106 +628,11 @@ export function WorkspaceLayoutNodeView<Id extends string>({
               : "border-[var(--rtw-border,#dfe5ef)] hover:border-[var(--rtw-accent,#6366f1)]/45 hover:bg-[var(--rtw-surface,#ffffff)]"
         }`}
       >
-        <button
-          type="button"
-          draggable
-          onDragStart={handleHeaderDragStart}
-          onDragEnd={onDragEnd}
-          onClick={() => onToggleFold(node.id)}
-          aria-label={`Expand ${panel.title}`}
-          title={`Click to expand ${panel.title} · Drag to move`}
-          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1 text-left outline-none"
-        >
-          <span
-            aria-hidden="true"
-            className="flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
-          >
-            {panel.icon}
-          </span>
-          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]">
-            {panel.title}
-          </h2>
-          <span className="hidden text-[11px] font-medium text-[var(--rtw-text-faint,#94a3b8)] sm:inline">
-            · Collapsed
-          </span>
-        </button>
+        {dropPosition && (
+          <DropZoneOverlay position={dropPosition} compact showLabel={showCompactDropLabel} />
+        )}
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onToggleFold(node.id);
-              }}
-              aria-label={foldLabel}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
-            >
-              <PanelUnfoldVerticalIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-          <TooltipSlot renderTooltip={renderTooltip} label={`Dock ${panel.title}`} shortcut={["X"]}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onMinimize(node.id);
-              }}
-              aria-label={`Minimize ${panel.title}`}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
-            >
-              <DockIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-          <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onMaximize(node.id);
-              }}
-              aria-label={maximizeLabel}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
-            >
-              <MaximizeIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-        </div>
-      </section>
-    );
-  }
-
-  if (responsiveCompactAxis === "vertical") {
-    const restoreLabel = `Restore ${panel.title} to reading size`;
-    return (
-      <section
-        ref={panelElementRef}
-        data-layout-path={pathKey}
-        data-panel-id={node.id}
-        data-folded="false"
-        data-compact="true"
-        data-compact-axis="vertical"
-        tabIndex={-1}
-        onClick={() => onRestoreCompactPanel(node.id, path, "vertical")}
-        onMouseDown={() => onFocusPanel(node.id)}
-        onFocusCapture={() => onFocusPanel(node.id)}
-        onDragOver={(event) => onPanelDragOver(event, node.id)}
-        onDragLeave={(event) => onPanelDragLeave(event, node.id)}
-        onDrop={(event) => onPanelDrop(event, node.id)}
-        style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
-        className={`rtw-compact-panel relative flex min-h-0 min-w-0 items-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,opacity] duration-150 ${
-          showCompactBarTitle ? "justify-between gap-2" : "justify-center"
-        } ${
-          isBeingDragged ? "opacity-45" : "opacity-100"
-        } ${
-          isDropTarget
-            ? "border-[var(--rtw-accent,#6366f1)] ring-2 ring-inset ring-[var(--rtw-accent-ring)]"
-            : isFocused
-              ? "border-[var(--rtw-accent,#6366f1)]/60 bg-[var(--rtw-surface,#ffffff)]"
-              : "border-[var(--rtw-border,#dfe5ef)] hover:border-[var(--rtw-accent,#6366f1)]/45"
-        }`}
-      >
-        <TooltipSlot renderTooltip={renderTooltip} label={restoreLabel} side="top">
+        <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]}>
           <button
             type="button"
             draggable
@@ -630,45 +640,54 @@ export function WorkspaceLayoutNodeView<Id extends string>({
             onDragEnd={onDragEnd}
             onClick={(event) => {
               event.stopPropagation();
-              onRestoreCompactPanel(node.id, path, "vertical");
+              onToggleFold(node.id);
             }}
-            aria-label={restoreLabel}
-            title={restoreLabel}
+            aria-label={`Expand ${panel.title}`}
+            title={`Click to expand ${panel.title} · Drag to move`}
             className={`flex min-w-0 cursor-pointer items-center text-left outline-none ${
-              showCompactBarTitle ? "flex-1 gap-2.5" : "justify-center"
+              showFoldedBarTitle ? "flex-1 gap-2.5 py-1" : "justify-center"
             }`}
           >
             <span
               aria-hidden="true"
-              style={{ width: Math.min(24, compactButtonSize), height: Math.min(24, compactButtonSize) }}
-              className="flex shrink-0 items-center justify-center rounded-md bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
+              style={
+                showFoldedBarTitle
+                  ? undefined
+                  : { width: Math.min(28, compactButtonSize), height: Math.min(28, compactButtonSize) }
+              }
+              className="flex size-6 shrink-0 items-center justify-center rounded-md bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
             >
               {panel.icon}
             </span>
-            {showCompactBarTitle && (
-              <span className="truncate text-[13px] font-semibold text-[var(--rtw-text-strong,#0f172a)]">
-                {panel.title}
-              </span>
+            {showFoldedBarTitle && (
+              <>
+                <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]">
+                  {panel.title}
+                </h2>
+                <span className="hidden text-[11px] font-medium text-[var(--rtw-text-faint,#94a3b8)] sm:inline">
+                  · Collapsed
+                </span>
+              </>
             )}
           </button>
         </TooltipSlot>
 
-        {showCompactBarActions && (
+        {showFoldedBarActions && (
           <div className="flex shrink-0 items-center gap-0.5">
-            <TooltipSlot renderTooltip={renderTooltip} label={restoreLabel}>
+            <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]}>
               <button
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onRestoreCompactPanel(node.id, path, "vertical");
+                  onToggleFold(node.id);
                 }}
-                aria-label={restoreLabel}
+                aria-label={foldLabel}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
               >
                 <PanelUnfoldVerticalIcon className="size-3.5" />
               </button>
             </TooltipSlot>
-            <TooltipSlot renderTooltip={renderTooltip} label={`Minimize ${panel.title}`} shortcut={["X"]}>
+            <TooltipSlot renderTooltip={renderTooltip} label={`Dock ${panel.title}`} shortcut={["X"]}>
               <button
                 type="button"
                 onClick={(event) => {
@@ -700,37 +719,157 @@ export function WorkspaceLayoutNodeView<Id extends string>({
     );
   }
 
-  if (responsiveCompactAxis === "horizontal") {
-    return (
-      <section
-        ref={panelElementRef}
-        data-layout-path={pathKey}
-        data-panel-id={node.id}
-        data-folded="false"
-        data-compact="true"
-        data-compact-axis={responsiveCompactAxis}
-        tabIndex={-1}
-        onClick={() => onRestoreCompactPanel(node.id, path, "horizontal")}
-        onMouseDown={() => onFocusPanel(node.id)}
-        onFocusCapture={() => onFocusPanel(node.id)}
-        onDragOver={(event) => onPanelDragOver(event, node.id)}
-        onDragLeave={(event) => onPanelDragLeave(event, node.id)}
-        onDrop={(event) => onPanelDrop(event, node.id)}
-        style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
-        className={`rtw-compact-panel relative flex min-h-0 min-w-0 cursor-pointer items-center justify-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,opacity] duration-150 ${
-          isBeingDragged ? "opacity-45" : "opacity-100"
-        } ${
-          isDropTarget
-            ? "border-[var(--rtw-accent,#6366f1)] ring-2 ring-inset ring-[var(--rtw-accent-ring)]"
-            : isFocused
+  // --- UNIFIED OPEN / RESPONSIVE COMPACT PANEL (preserves {panel.content} state) ---
+  const isCompactVertical = responsiveCompactAxis === "vertical";
+  const isCompactHorizontal = responsiveCompactAxis === "horizontal";
+  const isCompact = isCompactVertical || isCompactHorizontal;
+  const restoreLabel = `Restore ${panel.title} to reading size`;
+
+  return (
+    <section
+      ref={panelElementRef}
+      data-layout-path={pathKey}
+      data-panel-id={node.id}
+      data-folded="false"
+      data-compact={isCompact ? "true" : undefined}
+      data-compact-axis={responsiveCompactAxis ?? undefined}
+      data-focused={isCompact ? undefined : isFocused ? "true" : "false"}
+      tabIndex={-1}
+      onClick={
+        responsiveCompactAxis
+          ? () => onRestoreCompactPanel(node.id, path, responsiveCompactAxis)
+          : undefined
+      }
+      onMouseDown={() => onFocusPanel(node.id)}
+      onFocusCapture={() => onFocusPanel(node.id)}
+      onDragOver={(event) => onPanelDragOver(event, node.id)}
+      onDragLeave={(event) => onPanelDragLeave(event, node.id)}
+      onDrop={(event) => onPanelDrop(event, node.id)}
+      style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
+      className={`${
+        isCompact
+          ? `rtw-compact-panel relative flex min-h-0 min-w-0 cursor-pointer items-center overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface-header,#f8fafc)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,background-color,opacity] duration-150 ${
+              isCompactVertical
+                ? showCompactBarTitle
+                  ? "justify-between gap-2 px-2.5"
+                  : "justify-center px-2.5"
+                : "justify-center"
+            }`
+          : "rtw-animate-panel group/panel relative flex min-h-0 flex-col overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface,#ffffff)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,box-shadow,opacity] duration-150"
+      } ${isBeingDragged ? "opacity-45" : "opacity-100"} ${
+        isDropTarget
+          ? "border-[var(--rtw-accent,#6366f1)] ring-2 ring-inset ring-[var(--rtw-accent-ring)]"
+          : isFocused
+            ? isCompact
               ? "border-[var(--rtw-accent,#6366f1)]/60 bg-[var(--rtw-surface,#ffffff)]"
-              : "border-[var(--rtw-border,#dfe5ef)] hover:border-[var(--rtw-accent,#6366f1)]/45"
-        }`}
-      >
+              : "border-[var(--rtw-accent,#6366f1)]/55 ring-1 ring-inset ring-[var(--rtw-accent-ring-subtle)]"
+            : isCompact
+              ? "border-[var(--rtw-border,#dfe5ef)] hover:border-[var(--rtw-accent,#6366f1)]/45"
+              : "border-[var(--rtw-border,#dfe5ef)]"
+      }`}
+    >
+      {/* Child 0: Razor-thin top focus accent line (open mode) */}
+      {!isCompact && (
+        <span
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] bg-[var(--rtw-accent,#6366f1)] transition-opacity duration-200 ${
+            isFocused ? "opacity-100" : "opacity-0"
+          }`}
+        />
+      )}
+
+      {/* Child 1: Animated Drop Zone Overlay */}
+      {dropPosition && (
+        <DropZoneOverlay
+          position={dropPosition}
+          compact={isCompact}
+          showLabel={isCompact ? showCompactDropLabel : true}
+        />
+      )}
+
+      {/* Child 2: Compact Trigger Bar OR Full Architectural Panel Header */}
+      {isCompactVertical ? (
+        <>
+          <TooltipSlot renderTooltip={renderTooltip} label={restoreLabel} side="top">
+            <button
+              type="button"
+              draggable
+              onDragStart={handleHeaderDragStart}
+              onDragEnd={onDragEnd}
+              onClick={(event) => {
+                event.stopPropagation();
+                onRestoreCompactPanel(node.id, path, "vertical");
+              }}
+              aria-label={restoreLabel}
+              title={restoreLabel}
+              className={`flex min-w-0 cursor-pointer items-center text-left outline-none ${
+                showCompactBarTitle ? "flex-1 gap-2.5" : "justify-center"
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                style={{ width: Math.min(24, compactButtonSize), height: Math.min(24, compactButtonSize) }}
+                className="flex shrink-0 items-center justify-center rounded-md bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
+              >
+                {panel.icon}
+              </span>
+              {showCompactBarTitle && (
+                <span className="truncate text-[13px] font-semibold text-[var(--rtw-text-strong,#0f172a)]">
+                  {panel.title}
+                </span>
+              )}
+            </button>
+          </TooltipSlot>
+
+          {showCompactBarActions && (
+            <div className="flex shrink-0 items-center gap-0.5">
+              <TooltipSlot renderTooltip={renderTooltip} label={restoreLabel}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRestoreCompactPanel(node.id, path, "vertical");
+                  }}
+                  aria-label={restoreLabel}
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
+                >
+                  <PanelUnfoldVerticalIcon className="size-3.5" />
+                </button>
+              </TooltipSlot>
+              <TooltipSlot renderTooltip={renderTooltip} label={`Minimize ${panel.title}`} shortcut={["X"]}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onMinimize(node.id);
+                  }}
+                  aria-label={`Minimize ${panel.title}`}
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
+                >
+                  <DockIcon className="size-3.5" />
+                </button>
+              </TooltipSlot>
+              <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onMaximize(node.id);
+                  }}
+                  aria-label={maximizeLabel}
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
+                >
+                  <MaximizeIcon className="size-3.5" />
+                </button>
+              </TooltipSlot>
+            </div>
+          )}
+        </>
+      ) : isCompactHorizontal ? (
         <TooltipSlot
           renderTooltip={renderTooltip}
           label={`Click to restore ${panel.title} to reading size`}
-          side={responsiveCompactAxis === "horizontal" ? "right" : "top"}
+          side="right"
         >
           <button
             type="button"
@@ -751,147 +890,96 @@ export function WorkspaceLayoutNodeView<Id extends string>({
             </span>
           </button>
         </TooltipSlot>
-      </section>
-    );
-  }
-
-  // --- MODERN OPEN PANEL ---
-  return (
-    <section
-      ref={panelElementRef}
-      data-layout-path={pathKey}
-      data-panel-id={node.id}
-      data-folded="false"
-      data-focused={isFocused ? "true" : "false"}
-      tabIndex={-1}
-      onMouseDown={() => onFocusPanel(node.id)}
-      onFocusCapture={() => onFocusPanel(node.id)}
-      onDragOver={(event) => onPanelDragOver(event, node.id)}
-      onDragLeave={(event) => onPanelDragLeave(event, node.id)}
-      onDrop={(event) => onPanelDrop(event, node.id)}
-      style={{ flex: "1 1 0%", minWidth: 0, minHeight: 0 }}
-      className={`rtw-animate-panel group/panel relative flex min-h-0 flex-col overflow-hidden rounded-[var(--rtw-radius-panel,0.875rem)] border bg-[var(--rtw-surface,#ffffff)] shadow-[var(--rtw-shadow-panel)] outline-none transition-[border-color,box-shadow,opacity] duration-150 ${
-        isBeingDragged ? "opacity-45" : "opacity-100"
-      } ${
-        isDropTarget
-          ? "border-[var(--rtw-accent,#6366f1)] ring-2 ring-inset ring-[var(--rtw-accent-ring)]"
-          : isFocused
-            ? "border-[var(--rtw-accent,#6366f1)]/55 ring-1 ring-inset ring-[var(--rtw-accent-ring-subtle)]"
-            : "border-[var(--rtw-border,#dfe5ef)]"
-      }`}
-    >
-      {/* Razor-thin top focus accent line */}
-      <span
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] bg-[var(--rtw-accent,#6366f1)] transition-opacity duration-200 ${
-          isFocused ? "opacity-100" : "opacity-0"
-        }`}
-      />
-
-      {/* Animated Drop Zone Overlay */}
-      {dropPosition && (
-        <div
-          className={`rtw-animate-drop pointer-events-none absolute z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint-strong,rgba(99,102,241,0.2))] backdrop-blur-[2px] ${
-            dropPosition === "left"
-              ? "inset-y-2 left-2 w-[calc(38%-0.5rem)]"
-              : dropPosition === "right"
-                ? "inset-y-2 right-2 w-[calc(38%-0.5rem)]"
-                : dropPosition === "top"
-                  ? "inset-x-2 top-2 h-[calc(46%-0.5rem)]"
-                  : "inset-x-2 bottom-2 h-[calc(46%-0.5rem)]"
-          }`}
+      ) : (
+        <header
+          draggable={!isMaximized}
+          onDragStart={handleHeaderDragStart}
+          onDragEnd={onDragEnd}
+          onDoubleClick={() => onMaximize(node.id)}
+          title="Double-click to maximize or restore · Drag to rearrange"
+          className="flex h-10 shrink-0 cursor-grab select-none items-center justify-between gap-2 border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 active:cursor-grabbing"
         >
-          <span className="rounded-lg bg-[var(--rtw-accent,#6366f1)] px-2.5 py-1 text-[11px] font-semibold tracking-tight text-[var(--rtw-accent-foreground,#ffffff)] shadow-md">
-            {getDropLabel(dropPosition)}
-          </span>
-        </div>
-      )}
-
-      {/* Sleek Architectural Panel Header */}
-      <header
-        draggable={!isMaximized}
-        onDragStart={handleHeaderDragStart}
-        onDragEnd={onDragEnd}
-        onDoubleClick={() => onMaximize(node.id)}
-        title="Double-click to maximize or restore · Drag to rearrange"
-        className="flex h-10 shrink-0 cursor-grab select-none items-center justify-between gap-2 border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 active:cursor-grabbing"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {!isMaximized && (
+          <div className="flex min-w-0 items-center gap-2">
+            {!isMaximized && (
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center text-[var(--rtw-text-faint,#94a3b8)] opacity-50 transition-opacity duration-150 group-hover/panel:opacity-100"
+              >
+                <GripVerticalIcon className="size-3.5" />
+              </span>
+            )}
             <span
               aria-hidden="true"
-              className="flex shrink-0 items-center text-[var(--rtw-text-faint,#94a3b8)] opacity-50 transition-opacity duration-150 group-hover/panel:opacity-100"
+              className={`flex size-6 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ${
+                isFocused
+                  ? "bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
+                  : "bg-[var(--rtw-surface-subtle,#edf1f7)] text-[var(--rtw-text-muted,#475569)]"
+              }`}
             >
-              <GripVerticalIcon className="size-3.5" />
+              {panel.icon}
             </span>
-          )}
-          <span
-            aria-hidden="true"
-            className={`flex size-6 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ${
-              isFocused
-                ? "bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]"
-                : "bg-[var(--rtw-surface-subtle,#edf1f7)] text-[var(--rtw-text-muted,#475569)]"
-            }`}
-          >
-            {panel.icon}
-          </span>
-          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]">
-            {panel.title}
-          </h2>
-        </div>
+            <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]">
+              {panel.title}
+            </h2>
+          </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          {!isMaximized && (
-            <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]}>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {canFold && (
+              <TooltipSlot renderTooltip={renderTooltip} label={foldLabel} shortcut={["F"]}>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onToggleFold(node.id);
+                  }}
+                  aria-label={foldLabel}
+                  className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
+                >
+                  {foldDirectionIsHorizontal ? (
+                    <PanelFoldHorizontalIcon className="size-3.5" />
+                  ) : (
+                    <PanelFoldVerticalIcon className="size-3.5" />
+                  )}
+                </button>
+              </TooltipSlot>
+            )}
+            <TooltipSlot renderTooltip={renderTooltip} label={`Minimize ${panel.title} to top bar`} shortcut={["X"]}>
               <button
                 type="button"
                 onClick={(event) => {
                   event.stopPropagation();
-                  onToggleFold(node.id);
+                  onMinimize(node.id);
                 }}
-                aria-label={foldLabel}
+                aria-label={`Minimize ${panel.title}`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
               >
-                {foldDirectionIsHorizontal ? (
-                  <PanelFoldHorizontalIcon className="size-3.5" />
-                ) : (
-                  <PanelFoldVerticalIcon className="size-3.5" />
-                )}
+                <DockIcon className="size-3.5" />
               </button>
             </TooltipSlot>
-          )}
-          <TooltipSlot renderTooltip={renderTooltip} label={`Minimize ${panel.title} to top bar`} shortcut={["X"]}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onMinimize(node.id);
-              }}
-              aria-label={`Minimize ${panel.title}`}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
-            >
-              <DockIcon className="size-3.5" />
-            </button>
-          </TooltipSlot>
-          <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onMaximize(node.id);
-              }}
-              aria-label={maximizeLabel}
-              className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
-            >
-              {isMaximized ? <MinimizeIcon className="size-3.5" /> : <MaximizeIcon className="size-3.5" />}
-            </button>
-          </TooltipSlot>
-        </div>
-      </header>
+            <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onMaximize(node.id);
+                }}
+                aria-label={maximizeLabel}
+                className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
+              >
+                {isMaximized ? <MinimizeIcon className="size-3.5" /> : <MaximizeIcon className="size-3.5" />}
+              </button>
+            </TooltipSlot>
+          </div>
+        </header>
+      )}
 
-      {/* Panel Body */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-        <div className="flex min-h-0 min-w-[160px] flex-1 flex-col">{panel.content}</div>
+      {/* Child 3: Persistent Panel Body (hidden rather than unmounted when compact) */}
+      <div
+        key="panel-body"
+        aria-hidden={isCompact || undefined}
+        className={isCompact ? "hidden" : "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"}
+      >
+        <div className="flex min-h-0 min-w-[120px] flex-1 flex-col">{panel.content}</div>
       </div>
     </section>
   );

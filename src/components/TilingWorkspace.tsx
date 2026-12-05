@@ -22,22 +22,23 @@ import type {
   WorkspacePanelDef,
 } from "../types";
 import {
+  computeKeyboardResizeStep,
   computeResizeStep,
   createHorizontalTree,
   equalizeSplitAtPath,
   growSplitChildWeightsToMinimum,
+  HORIZONTAL_FOLD_SNAP_PX,
   HORIZONTAL_MIN_OPEN_PX,
   getPanelIds,
   getSplitAtPath,
-  insertBesidePanel,
   instantiateLayoutTemplate,
   layoutTreeSignature,
   MAX_WORKSPACE_SPLIT_DEPTH,
+  movePanelInTree,
   normalizeLayoutTree,
   removePanel,
-  resizeSplitAtPath,
   setSplitChildWeightsAtPath,
-  splitDepth,
+  VERTICAL_FOLD_SNAP_PX,
   VERTICAL_MIN_OPEN_PX,
   validateLayoutTree,
 } from "../layout";
@@ -335,6 +336,16 @@ export function TilingWorkspace<Id extends string = string>({
     };
   }, [persistLayout, updateLayout]);
 
+  const findOwnedElement = useCallback((selector: string): HTMLElement | null => {
+    const root = rootRef.current;
+    if (!root) return null;
+    return (
+      Array.from(root.querySelectorAll<HTMLElement>(selector)).find(
+        (element) => element.closest('[data-rtw-root="true"]') === root,
+      ) ?? null
+    );
+  }, []);
+
   const handleResizeStart = useCallback(
     (
       event: ReactPointerEvent,
@@ -344,9 +355,7 @@ export function TilingWorkspace<Id extends string = string>({
     ) => {
       event.preventDefault();
       const pathKey = path.join(".");
-      const splitElement = containerRef.current?.querySelector<HTMLElement>(
-        `[data-layout-path="${pathKey}"]`,
-      );
+      const splitElement = findOwnedElement(`[data-layout-path="${pathKey}"]`);
       const childElements = splitElement
         ? Array.from(splitElement.children).filter(
             (element): element is HTMLElement =>
@@ -373,70 +382,78 @@ export function TilingWorkspace<Id extends string = string>({
       document.body.style.userSelect = "none";
       document.body.style.cursor = direction === "horizontal" ? "col-resize" : "row-resize";
     },
-    [],
+    [findOwnedElement],
   );
 
   const handleRestoreCompactPanel = useCallback(
     (id: Id, panelPath: number[], direction: "horizontal" | "vertical") => {
       const minimumSizePx =
         direction === "horizontal" ? HORIZONTAL_MIN_OPEN_PX : VERTICAL_MIN_OPEN_PX;
+      const snapFloorPx =
+        (direction === "horizontal" ? HORIZONTAL_FOLD_SNAP_PX : VERTICAL_FOLD_SNAP_PX) + 4;
       const restoreSizePx = minimumSizePx + 4;
       const axis = direction === "horizontal" ? "width" : "height";
-      const panelElement = containerRef.current?.querySelector<HTMLElement>(
-        `[data-layout-path="${panelPath.join(".")}"]`,
-      );
+      const panelElement = findOwnedElement(`[data-layout-path="${panelPath.join(".")}"]`);
       if (!panelElement || panelElement.dataset.panelId !== id) return;
 
-      const panelSize = panelElement.getBoundingClientRect()[axis];
-      if (panelSize >= restoreSizePx) return;
+      const currentPanelSize = panelElement.getBoundingClientRect()[axis];
+      if (currentPanelSize >= restoreSizePx) return;
 
       updateLayout((previous) => {
         if (!previous.tree) return previous;
 
-        for (let depth = panelPath.length - 1; depth >= 0; depth -= 1) {
-          const splitPath = panelPath.slice(0, depth);
-          const split = getSplitAtPath(previous.tree, splitPath);
-          if (!split || split.type !== "split" || split.direction !== direction) continue;
+        for (const donorFloorPx of [minimumSizePx, snapFloorPx]) {
+          for (let depth = panelPath.length - 1; depth >= 0; depth -= 1) {
+            const splitPath = panelPath.slice(0, depth);
+            const split = getSplitAtPath(previous.tree, splitPath);
+            if (!split || split.type !== "split" || split.direction !== direction) continue;
 
-          const targetIndex = panelPath[depth];
-          const splitElement = containerRef.current?.querySelector<HTMLElement>(
-            `[data-layout-path="${splitPath.join(".")}"]`,
-          );
-          if (!splitElement || targetIndex === undefined) continue;
+            const targetIndex = panelPath[depth];
+            const splitElement = findOwnedElement(`[data-layout-path="${splitPath.join(".")}"]`);
+            if (!splitElement || targetIndex === undefined) continue;
 
-          const childElements = Array.from(splitElement.children).filter(
-            (element): element is HTMLElement =>
-              element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
-          );
-          if (childElements.length !== split.children.length) continue;
+            const childElements = Array.from(splitElement.children).filter(
+              (element): element is HTMLElement =>
+                element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
+            );
+            if (childElements.length !== split.children.length) continue;
 
-          const childSizes = childElements.map(
-            (element) => element.getBoundingClientRect()[axis],
-          );
-          const foldedChildren = childElements.map(
-            (element) => element.dataset.folded === "true",
-          );
-          const weights = split.children.map((_, index) => split.sizes?.[index] ?? 1);
-          const nextWeights = growSplitChildWeightsToMinimum(
-            weights,
-            childSizes,
-            foldedChildren,
-            targetIndex,
-            restoreSizePx,
-            minimumSizePx,
-          );
-          if (!nextWeights) continue;
+            const childSizes = childElements.map(
+              (element) => element.getBoundingClientRect()[axis],
+            );
+            const foldedChildren = childElements.map(
+              (element) => element.dataset.folded === "true",
+            );
+            const weights = split.children.map((_, index) => split.sizes?.[index] ?? 1);
+            // Scale the target child's minimum when restoring through an ancestor split
+            // so the nested panel inside it also reaches restoreSizePx.
+            const targetChildPx = childSizes[targetIndex] ?? currentPanelSize;
+            const nestedRatio = Math.max(0.1, currentPanelSize / Math.max(1, targetChildPx));
+            const desiredTargetPx = Math.max(
+              restoreSizePx,
+              Math.ceil(restoreSizePx / nestedRatio),
+            );
+            const nextWeights = growSplitChildWeightsToMinimum(
+              weights,
+              childSizes,
+              foldedChildren,
+              targetIndex,
+              desiredTargetPx,
+              donorFloorPx,
+            );
+            if (!nextWeights) continue;
 
-          return {
-            ...previous,
-            tree: setSplitChildWeightsAtPath(previous.tree, splitPath, nextWeights),
-          };
+            return {
+              ...previous,
+              tree: setSplitChildWeightsAtPath(previous.tree, splitPath, nextWeights),
+            };
+          }
         }
 
         return previous;
       });
     },
-    [updateLayout],
+    [findOwnedElement, updateLayout],
   );
 
   const handleEqualize = useCallback(
@@ -461,17 +478,20 @@ export function TilingWorkspace<Id extends string = string>({
     ) => {
       updateLayout((previous) => {
         if (!previous.tree) return previous;
-        const splitNode = getSplitAtPath(previous.tree, path);
-        if (!splitNode || splitNode.type !== "split") return previous;
-        const sizes = splitNode.children.map((_, i) => splitNode.sizes?.[i] ?? 1);
-        const first = sizes[index] ?? 1;
-        const second = sizes[index + 1] ?? 1;
-        const total = first + second;
-        const nextFirst = Math.max(total * 0.15, Math.min(total * 0.85, first + total * deltaRatio));
-        const nextSecond = total - nextFirst;
+        const result = computeKeyboardResizeStep({
+          tree: previous.tree,
+          folds: previous.folds,
+          path,
+          index,
+          deltaRatio,
+        });
+        if (result.tree === previous.tree && result.folds === previous.folds) {
+          return previous;
+        }
         return {
           ...previous,
-          tree: resizeSplitAtPath(previous.tree, path, index, nextFirst, nextSecond),
+          tree: result.tree,
+          folds: result.folds,
         };
       });
     },
@@ -480,14 +500,18 @@ export function TilingWorkspace<Id extends string = string>({
 
   const toggleFold = useCallback(
     (id: Id) => {
-      updateLayout((previous) => ({
-        ...previous,
-        maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
-        folds: {
-          ...previous.folds,
-          [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
-        },
-      }));
+      updateLayout((previous) => {
+        // A lone root panel has no split sibling to yield space to.
+        if (!previous.tree || previous.tree.type === "panel") return previous;
+        return {
+          ...previous,
+          maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
+          folds: {
+            ...previous.folds,
+            [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
+          },
+        };
+      });
     },
     [updateLayout],
   );
@@ -562,14 +586,11 @@ export function TilingWorkspace<Id extends string = string>({
       setMobileTab(id);
       setFocusedPanelId(id);
       window.requestAnimationFrame(() => {
-        const panelsInWorkspace = rootRef.current?.querySelectorAll<HTMLElement>("[data-panel-id]");
-        const panelElement = Array.from(panelsInWorkspace ?? []).find(
-          (element) => element.dataset.panelId === id,
-        );
+        const panelElement = findOwnedElement(`[data-panel-id="${id}"]`);
         panelElement?.focus({ preventScroll: true });
       });
     },
-    [openIds, panelMap, restorePanel],
+    [findOwnedElement, openIds, panelMap, restorePanel],
   );
 
   const applyLayoutPreset = useCallback(
@@ -595,18 +616,8 @@ export function TilingWorkspace<Id extends string = string>({
     (sourceId: Id, targetId: Id, position: DropPosition) => {
       if (sourceId === targetId) return;
       updateLayout((previous) => {
-        if (!previous.tree) return previous;
-        const stripped = removePanel(previous.tree, sourceId);
-        if (!stripped) {
-          return {
-            ...previous,
-            tree: { type: "panel", id: sourceId },
-          };
-        }
-        const candidate = insertBesidePanel(stripped, targetId, sourceId, position);
-        if (splitDepth(candidate) > MAX_WORKSPACE_SPLIT_DEPTH || !validateLayoutTree(candidate, knownIds)) {
-          return previous;
-        }
+        const candidate = movePanelInTree(previous.tree, sourceId, targetId, position, knownIds);
+        if (!candidate) return previous;
         return {
           ...previous,
           tree: candidate,
@@ -777,6 +788,7 @@ export function TilingWorkspace<Id extends string = string>({
   return (
     <div
       ref={rootRef}
+      data-rtw-root="true"
       data-rtw-resizing={isResizing ? "true" : undefined}
       className={rootClassName}
     >
@@ -860,8 +872,16 @@ export function TilingWorkspace<Id extends string = string>({
                 }}
                 onPanelDragOver={(event, panelId) => {
                   if (!draggedId || draggedId === panelId) return;
-                  event.preventDefault();
                   const position = getDropPosition(event);
+                  if (!movePanelInTree(layout.tree, draggedId, panelId, position, knownIds)) {
+                    setDragOverTarget((previous) =>
+                      previous && previous !== "topbar" && previous.panelId === panelId
+                        ? null
+                        : previous,
+                    );
+                    return;
+                  }
+                  event.preventDefault();
                   setDragOverTarget((previous) =>
                     previous &&
                     previous !== "topbar" &&

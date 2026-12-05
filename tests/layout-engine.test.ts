@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  computeKeyboardResizeStep,
   computeResizeStep,
   equalizeSplitAtPath,
   getResponsiveCompactAxis,
@@ -10,6 +11,7 @@ import {
   HORIZONTAL_UNFOLD_THRESHOLD_PX,
   insertBesidePanel,
   isNodeFolded,
+  movePanelInTree,
   normalizeLayoutTree,
   setSplitChildWeightsAtPath,
   setNodeFoldState,
@@ -424,4 +426,158 @@ test("equalizeSplitAtPath splits adjacent pair weights 50/50", () => {
   const equalized = equalizeSplitAtPath(tree, [], 0);
   assert.equal(equalized.type, "split");
   assert.deepEqual(equalized.sizes, [1, 1, 1]);
+});
+
+test("movePanelInTree preserves unrelated split sizes and rejects moves exceeding max split depth", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [2, 1, 1],
+    children: [
+      { type: "panel", id: "a" },
+      { type: "panel", id: "b" },
+      { type: "panel", id: "c" },
+    ],
+  };
+
+  const moved = movePanelInTree(tree, "c", "b", "top", new Set(["a", "b", "c"]));
+  assert.ok(moved && moved.type === "split");
+  assert.deepEqual(moved.sizes, [2, 1]);
+
+  // Build a depth-4 tree where removing src keeps depth 4 and splitting deep2 reaches depth 5
+  const deepTree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    children: [
+      { type: "panel", id: "other" },
+      { type: "panel", id: "src" },
+      {
+        type: "split",
+        direction: "vertical",
+        children: [
+          { type: "panel", id: "v1" },
+          {
+            type: "split",
+            direction: "horizontal",
+            children: [
+              { type: "panel", id: "h1" },
+              {
+                type: "split",
+                direction: "vertical",
+                children: [
+                  { type: "panel", id: "deep1" },
+                  { type: "panel", id: "deep2" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  const rejected = movePanelInTree(
+    deepTree,
+    "src",
+    "deep2",
+    "left",
+    new Set(["other", "src", "v1", "h1", "deep1", "deep2"]),
+  );
+  assert.equal(rejected, null);
+});
+
+test("computeResizeStep scales narrow split clamping instead of locking at 50/50", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [1, 1],
+    children: [
+      { type: "panel", id: "a" },
+      { type: "panel", id: "b" },
+    ],
+  };
+
+  const result = computeResizeStep({
+    tree,
+    folds: {},
+    path: [],
+    index: 0,
+    direction: "horizontal",
+    startFirstPx: 75,
+    startSecondPx: 75,
+    deltaPx: -20,
+  });
+
+  assert.ok(result.tree.type === "split" && result.tree.sizes);
+  assert.ok(result.tree.sizes[0] < result.tree.sizes[1]);
+});
+
+test("computeResizeStep gives unfolded sibling a unit weight when both siblings had tiny snap-fold weights", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [0.15, 0.15, 2],
+    children: [
+      { type: "panel", id: "a" },
+      { type: "panel", id: "b" },
+      { type: "panel", id: "c" },
+    ],
+  };
+
+  const reopened = computeResizeStep({
+    tree,
+    folds: { a: "folded", b: "folded" },
+    path: [],
+    index: 0,
+    direction: "horizontal",
+    startFirstPx: 46,
+    startSecondPx: 46,
+    deltaPx: -HORIZONTAL_UNFOLD_THRESHOLD_PX,
+  });
+
+  assert.equal(reopened.folds.b, "open");
+  assert.ok(reopened.tree.type === "split" && reopened.tree.sizes);
+  assert.ok(reopened.tree.sizes[1] >= 1);
+});
+
+test("computeKeyboardResizeStep ignores shrinking a folded panel and unfolds when growing it", () => {
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [0.2, 1.8],
+    children: [
+      { type: "panel", id: "a" },
+      { type: "panel", id: "b" },
+    ],
+  };
+
+  const shrinkNoop = computeKeyboardResizeStep({
+    tree,
+    folds: { a: "folded" },
+    path: [],
+    index: 0,
+    deltaRatio: -0.08,
+  });
+  assert.equal(shrinkNoop.tree, tree);
+  assert.equal(shrinkNoop.folds.a, "folded");
+
+  const growUnfold = computeKeyboardResizeStep({
+    tree,
+    folds: { a: "folded" },
+    path: [],
+    index: 0,
+    deltaRatio: 0.08,
+  });
+  assert.equal(growUnfold.folds.a, "open");
+  assert.ok(growUnfold.tree.type === "split" && growUnfold.tree.sizes);
+  assert.ok(growUnfold.tree.sizes[0] >= 0.5);
+});
+
+test("growSplitChildWeightsToMinimum scales ancestor weights when nested panel is narrow", () => {
+  // Root has [800px, 180px] where the 180px column holds two 88px panels; restoring one to 124px
+  // requires growing the 180px column to ceil(124 / (88/180)) = 254px from the 800px sibling.
+  const next = growSplitChildWeightsToMinimum([4, 1], [800, 180], [false, false], 1, 254, 120);
+  assert.ok(next);
+  assert.ok(next[1] > 1);
+  assert.ok(next[0] < 4);
 });
