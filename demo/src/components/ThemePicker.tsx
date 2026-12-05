@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { STUDIO_THEMES, type ThemePreset } from "../themes";
 
 type ThemePickerProps = {
@@ -299,14 +300,19 @@ export function ThemePicker({
         ? darkThemes.length
         : lightThemes.length;
 
-  const dialog = open && (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="demo-theme-studio-title"
-      className="rtw-animate-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-      onClick={() => setOpen(false)}
-    >
+  const dialog =
+    open && typeof document !== "undefined"
+      ? createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="demo-theme-studio-title"
+            data-theme={activeTheme.id}
+            data-mode={activeTheme.mode}
+            style={activeTheme.vars as CSSProperties}
+            className="rtw-animate-backdrop fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+            onClick={() => setOpen(false)}
+          >
       <div
         className="demo-theme-dialog flex max-h-[calc(100dvh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) shadow-[var(--rtw-shadow-dialog)]"
         onClick={(event) => event.stopPropagation()}
@@ -392,8 +398,10 @@ export function ThemePicker({
             renderSection("Light palettes", "light", lightThemes, darkThemes.length)}
         </div>
       </div>
-    </div>
-  );
+    </div>,
+    document.body,
+  )
+  : null;
 
   if (mobile) {
     return dialog;

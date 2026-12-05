@@ -58,6 +58,7 @@ import { WorkspaceTopBar } from "./WorkspaceTopBar";
 type DragOverTarget<Id extends string> =
   | { panelId: Id; position: DropPosition }
   | "topbar"
+  | "empty"
   | null;
 
 type ResizeState = {
@@ -890,11 +891,11 @@ export function TilingWorkspace<Id extends string = string>({
       : []),
   ];
 
-  const rootClassName =
-    className ??
-    (embedded
+  const rootClassName = className
+    ? `flex flex-col overflow-hidden bg-[var(--rtw-bg,#f1f4f9)] ${className}`
+    : embedded
       ? "flex h-[480px] flex-col overflow-hidden rounded-2xl border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-bg,#f1f4f9)] lg:h-auto lg:min-h-[420px] lg:flex-1"
-      : "flex h-dvh flex-col overflow-hidden bg-[var(--rtw-bg,#f1f4f9)]");
+      : "flex h-dvh flex-col overflow-hidden bg-[var(--rtw-bg,#f1f4f9)]";
 
   return (
     <div
@@ -949,9 +950,32 @@ export function TilingWorkspace<Id extends string = string>({
         <WorkspaceBodySkeleton />
       ) : isDesktop ? (
         activePanels.length === 0 ? (
-          <div className="m-4 flex flex-1 flex-col items-center justify-center gap-3 rounded-[var(--rtw-radius-panel,0.875rem)] border border-dashed border-[var(--rtw-border-dashed,#b9c5d6)] bg-[var(--rtw-surface,#ffffff)] p-8 text-center">
+          <div
+            onDragOver={(event) => {
+              if (!draggedId || openIds.includes(draggedId)) return;
+              event.preventDefault();
+              if (dragOverTarget !== "empty") setDragOverTarget("empty");
+            }}
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              if (dragOverTarget === "empty") setDragOverTarget(null);
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              if (draggedId && !openIds.includes(draggedId)) restorePanel(draggedId);
+              setDraggedId(null);
+              setDragOverTarget(null);
+            }}
+            className={`m-4 flex min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-[var(--rtw-radius-panel,0.875rem)] border border-dashed p-8 text-center transition-colors ${
+              dragOverTarget === "empty"
+                ? "border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-surface-drop,rgba(99,102,241,0.08))]"
+                : "border-[var(--rtw-border-dashed,#b9c5d6)] bg-[var(--rtw-surface,#ffffff)]"
+            }`}
+          >
             <p className="text-sm font-medium text-[var(--rtw-text-muted,#475569)]">
-              All panels are docked in the top bar
+              {dragOverTarget === "empty"
+                ? "Drop here to open panel"
+                : "All panels are docked in the top bar"}
             </p>
             <button
               type="button"
@@ -976,7 +1000,11 @@ export function TilingWorkspace<Id extends string = string>({
                 maximizedId={layout.maximizedId}
                 focusedPanelId={focusedPanelId}
                 draggedId={draggedId}
-                dragOverTarget={dragOverTarget && dragOverTarget !== "topbar" ? dragOverTarget : null}
+                dragOverTarget={
+                  dragOverTarget && dragOverTarget !== "topbar" && dragOverTarget !== "empty"
+                    ? dragOverTarget
+                    : null
+                }
                 activeDividerKey={activeDividerKey}
                 nearFoldTarget={nearFoldTarget}
                 renderTooltip={renderTooltip}
@@ -991,7 +1019,10 @@ export function TilingWorkspace<Id extends string = string>({
                   const position = getDropPosition(event);
                   if (!movePanelInTree(layout.tree, draggedId, panelId, position, knownIds)) {
                     setDragOverTarget((previous) =>
-                      previous && previous !== "topbar" && previous.panelId === panelId
+                      previous &&
+                      previous !== "topbar" &&
+                      previous !== "empty" &&
+                      previous.panelId === panelId
                         ? null
                         : previous,
                     );
@@ -1001,6 +1032,7 @@ export function TilingWorkspace<Id extends string = string>({
                   setDragOverTarget((previous) =>
                     previous &&
                     previous !== "topbar" &&
+                    previous !== "empty" &&
                     previous.panelId === panelId &&
                     previous.position === position
                       ? previous
@@ -1012,6 +1044,7 @@ export function TilingWorkspace<Id extends string = string>({
                   if (
                     dragOverTarget &&
                     dragOverTarget !== "topbar" &&
+                    dragOverTarget !== "empty" &&
                     dragOverTarget.panelId === panelId
                   ) {
                     setDragOverTarget(null);

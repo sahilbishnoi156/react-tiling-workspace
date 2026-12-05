@@ -1,221 +1,116 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type SVGProps } from "react";
-import {
-  getPanelIds,
-  TilingWorkspace,
-  type WorkspaceCommands,
-  type WorkspaceLayoutNode,
-  type WorkspaceLayoutState,
-  type WorkspacePanelDef,
-} from "react-tiling-workspace";
-import {
-  ActivityPanel,
-  BookmarksPanel,
-  MetricsPanel,
-  RoadmapPanel,
-  ScratchpadPanel,
-  TasksPanel,
-  type ActivityEntry,
-  type DemoPanelId,
-  type DemoTask,
-} from "./components/DemoPanels";
-import { DemoTooltip } from "./components/DemoTooltip";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { ComponentPreview } from "./components/ComponentPreview";
+import { InstallationGuide } from "./components/InstallationGuide";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ThemePicker } from "./components/ThemePicker";
+import { WorkspaceShowcase } from "./components/WorkspaceShowcase";
 import { STUDIO_THEMES, type ThemePreset } from "./themes";
 
-function Svg({ children, className = "size-3.5" }: SVGProps<SVGSVGElement>) {
+const DEFAULT_THEME_ID = "paper-ink";
+
+const FEATURES = [
+  {
+    title: "Recursive Drag & Drop Tiling",
+    description:
+      "Drag any panel header onto another tile's top, bottom, left, or right edge to create nested splits up to 4 levels deep, or dock to the top bar.",
+    badge: "Split Tree",
+  },
+  {
+    title: "Snap-Folding & Reading Restore",
+    description:
+      "Drag dividers past the threshold to snap-fold panels into compact clickable rails. Unfolding borrows space from the sibling with the most spare room.",
+    badge: "Magnetic",
+  },
+  {
+    title: "Visual Layout Picker",
+    description:
+      "Built-in presets for 1–7 panels with live architectural previews, custom footer slots, and an onSaveAsDefault hook.",
+    badge: "1–7 Panels",
+  },
+  {
+    title: "Liquid-Morphing Mobile Bar",
+    description:
+      "Below 1024px, panels switch to a single-pane view with a GPU-composited SVG-filleted bottom navigation bar and floating submenu.",
+    badge: "<1024px",
+  },
+  {
+    title: "Keyboard-First Navigation",
+    description:
+      "Use 1–9 to focus or restore panels, F to fold, M to maximize, X to minimize, and R to reset — or export metadata to your own shortcut manager.",
+    badge: "Shortcuts",
+  },
+  {
+    title: "Zero Runtime Dependencies",
+    description:
+      "Only React peer dependencies. Styled with Tailwind and --rtw-* CSS custom properties so any palette or design system drops right in.",
+    badge: "CSS Tokens",
+  },
+];
+
+function BrandMark() {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.85}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      {children}
+    <span className="grid size-8 place-items-center rounded-lg border border-(--rtw-border-strong) bg-(--rtw-surface) text-(--rtw-accent) shadow-xs">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" className="size-4" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <line x1="10" y1="3" x2="10" y2="21" />
+        <line x1="10" y1="12" x2="21" y2="12" />
+      </svg>
+    </span>
+  );
+}
+
+function KeyboardIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.85} strokeLinecap="round" strokeLinejoin="round" className="size-3.5" aria-hidden="true">
+      <rect width="20" height="16" x="2" y="4" rx="2" />
+      <path d="M6 8h.01" />
+      <path d="M10 8h.01" />
+      <path d="M14 8h.01" />
+      <path d="M18 8h.01" />
+      <path d="M8 12h.01" />
+      <path d="M12 12h.01" />
+      <path d="M16 12h.01" />
+      <path d="M7 16h10" />
     </svg>
   );
 }
 
-const TasksIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <path d="M9 11l3 3L22 4" />
-    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-  </Svg>
-);
-
-const NotesIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <polyline points="14 2 14 8 20 8" />
-    <line x1="16" y1="13" x2="8" y2="13" />
-    <line x1="16" y1="17" x2="8" y2="17" />
-  </Svg>
-);
-
-const BookmarkIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <path d="M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18l-6-4-6 4z" />
-  </Svg>
-);
-
-const MetricsIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <line x1="18" y1="20" x2="18" y2="10" />
-    <line x1="12" y1="20" x2="12" y2="4" />
-    <line x1="6" y1="20" x2="6" y2="14" />
-  </Svg>
-);
-
-const ActivityIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-  </Svg>
-);
-
-const PlaygroundIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="10" />
-    <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" />
-  </Svg>
-);
-
-const KeyboardIcon = (p: SVGProps<SVGSVGElement>) => (
-  <Svg {...p}>
-    <rect width="20" height="16" x="2" y="4" rx="2" />
-    <path d="M6 8h.01" />
-    <path d="M10 8h.01" />
-    <path d="M14 8h.01" />
-    <path d="M18 8h.01" />
-    <path d="M8 12h.01" />
-    <path d="M12 12h.01" />
-    <path d="M16 12h.01" />
-    <path d="M7 16h10" />
-  </Svg>
-);
-
-function formatClock(date = new Date()): string {
-  return date.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
-
-function getTreeDepth<Id extends string>(node: WorkspaceLayoutNode<Id> | null): number {
-  if (!node || node.type === "panel") return 0;
-  return 1 + Math.max(...node.children.map(getTreeDepth));
-}
-
-const DEFAULT_DEMO_LAYOUT: WorkspaceLayoutNode<DemoPanelId> = {
-  type: "split",
-  direction: "horizontal",
-  sizes: [1.05, 1.35, 0.95],
-  children: [
-    { type: "panel", id: "tasks" },
-    {
-      type: "split",
-      direction: "vertical",
-      sizes: [1.05, 0.95],
-      children: [
-        { type: "panel", id: "notes" },
-        { type: "panel", id: "metrics" },
-      ],
-    },
-    { type: "panel", id: "activity" },
-  ],
-};
-
-const INITIAL_NOTE = `# Meridian Tiling Engine
-
-Zero-dependency recursive tiling workspace built for React & Tailwind.
-
-- [x] Drag any divider past threshold to snap-fold into a rail
-- [x] Double-click any divider to equalize adjacent panes 50/50
-- [ ] Drag a panel header over another tile to create nested splits
-- [ ] Press F (fold), M (maximize), X (dock), or R (reset)`;
-
 export default function App() {
-  const commandsRef = useRef<WorkspaceCommands<DemoPanelId> | null>(null);
-  const [themeId, setThemeId] = useState("obsidian");
-  const [mobileThemePickerOpen, setMobileThemePickerOpen] = useState(false);
+  const searchParams =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const isIsolatedPreview = searchParams?.get("preview") === "1";
+  const initialThemeFromQuery = searchParams?.get("theme");
+
+  const [themeId, setThemeId] = useState(() => {
+    if (initialThemeFromQuery && STUDIO_THEMES.some((t) => t.id === initialThemeFromQuery)) {
+      return initialThemeFromQuery;
+    }
+    return DEFAULT_THEME_ID;
+  });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
-  const [tasks, setTasks] = useState<DemoTask[]>([
-    {
-      id: 1,
-      title: "Drag a divider inward to snap-fold a panel or nested column",
-      priority: "High",
-      done: false,
-    },
-    {
-      id: 2,
-      title: "Double-click any split divider to equalize panes 50 / 50",
-      priority: "Normal",
-      done: false,
-    },
-    {
-      id: 3,
-      title: "Drag a panel header onto any tile edge to create recursive splits",
-      priority: "Normal",
-      done: true,
-    },
-    {
-      id: 4,
-      title: "Switch palettes in Theme Studio or apply a preset in Layouts",
-      priority: "Low",
-      done: false,
-    },
-  ]);
-  const [taskDraft, setTaskDraft] = useState("");
-  const [taskPriority, setTaskPriority] = useState<DemoTask["priority"]>("Normal");
-  const [taskFilter, setTaskFilter] = useState<"all" | "open" | "done">("all");
-  const [note, setNote] = useState(INITIAL_NOTE);
+  const activeTheme =
+    STUDIO_THEMES.find((t) => t.id === themeId) ??
+    STUDIO_THEMES.find((t) => t.id === DEFAULT_THEME_ID) ??
+    STUDIO_THEMES[0];
 
-  const [activityLog, setActivityLog] = useState<ActivityEntry[]>([
-    { id: 3, message: "Workspace initialized with recursive Studio Trio split", time: "12:00:04" },
-    { id: 2, message: "Playground panel docked in top bar for quick restore", time: "12:00:02" },
-    { id: 1, message: "Obsidian dark theme applied via CSS variables", time: "12:00:00" },
-  ]);
-
-  const [layoutMetrics, setLayoutMetrics] = useState({
-    openCount: 4,
-    splitDepth: 2,
-    foldedCount: 0,
-  });
-
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
-
-  const activeTheme = STUDIO_THEMES.find((t) => t.id === themeId) ?? STUDIO_THEMES[0];
-  const completedTasks = tasks.filter((task) => task.done).length;
-  const openTasks = tasks.length - completedTasks;
-  const completionPercent = tasks.length ? Math.round((completedTasks / tasks.length) * 100) : 0;
-
-  const recordActivity = useCallback((message: string) => {
-    setActivityLog((previous) =>
-      [{ id: Date.now() + Math.random(), message, time: formatClock() }, ...previous].slice(0, 14),
-    );
-  }, []);
-
-  const notify = useCallback((msg: string) => {
-    setStatusBanner(msg);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => {
-      setStatusBanner((prev) => (prev === msg ? null : prev));
-    }, 2400);
-  }, []);
-
+  // Listen for theme sync messages when rendered inside the responsive preview iframe
   useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    };
-  }, []);
+    if (!isIsolatedPreview) return;
+    function handleMessage(event: MessageEvent) {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: string; themeId?: string } | null;
+      if (data?.type === "rtw-theme" && data.themeId) {
+        setThemeId(data.themeId);
+      }
+    }
+    window.addEventListener("message", handleMessage);
+    return () => window.removeEventListener("message", handleMessage);
+  }, [isIsolatedPreview]);
 
+  // Global '?' shortcut on the landing page
   useEffect(() => {
+    if (isIsolatedPreview) return;
     function handleShortcutHelp(event: KeyboardEvent) {
       if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey) {
         const target = event.target as HTMLElement | null;
@@ -226,158 +121,24 @@ export default function App() {
     }
     window.addEventListener("keydown", handleShortcutHelp);
     return () => window.removeEventListener("keydown", handleShortcutHelp);
+  }, [isIsolatedPreview]);
+
+  const handleSelectTheme = useCallback((nextTheme: ThemePreset) => {
+    setThemeId(nextTheme.id);
   }, []);
 
-  const handleSelectTheme = useCallback(
-    (nextTheme: ThemePreset) => {
-      setThemeId(nextTheme.id);
-      recordActivity(`Switched palette to ${nextTheme.label} (${nextTheme.mode})`);
-      notify(`Theme · ${nextTheme.label}`);
-    },
-    [notify, recordActivity],
-  );
-
-  const handleLayoutChange = useCallback((next: WorkspaceLayoutState<DemoPanelId>) => {
-    const ids = getPanelIds(next.tree);
-    const foldedCount = ids.filter((id) => next.folds[id] === "folded").length;
-    setLayoutMetrics({
-      openCount: ids.length,
-      splitDepth: getTreeDepth(next.tree),
-      foldedCount,
-    });
-  }, []);
-
-  const addTask = useCallback(
-    (title = taskDraft) => {
-      const trimmedTitle = title.trim();
-      if (!trimmedTitle) return;
-      setTasks((previous) => [
-        { id: Date.now(), title: trimmedTitle, priority: taskPriority, done: false },
-        ...previous,
-      ]);
-      setTaskDraft("");
-      recordActivity(`Added ${taskPriority.toLowerCase()} task: ${trimmedTitle}`);
-      notify("Task added");
-    },
-    [notify, recordActivity, taskDraft, taskPriority],
-  );
-
-  const toggleTask = useCallback(
-    (id: number) => {
-      const target = tasks.find((item) => item.id === id);
-      if (!target) return;
-      setTasks((previous) =>
-        previous.map((item) => (item.id === id ? { ...item, done: !item.done } : item)),
-      );
-      recordActivity(`${target.done ? "Reopened" : "Completed"} task: ${target.title}`);
-    },
-    [recordActivity, tasks],
-  );
-
-  const deleteTask = useCallback(
-    (id: number) => {
-      const target = tasks.find((item) => item.id === id);
-      if (!target) return;
-      setTasks((previous) => previous.filter((item) => item.id !== id));
-      recordActivity(`Removed task: ${target.title}`);
-    },
-    [recordActivity, tasks],
-  );
-
-  const panels: WorkspacePanelDef<DemoPanelId>[] = [
-    {
-      id: "tasks",
-      title: "Tasks",
-      icon: <TasksIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <TasksPanel
-          tasks={tasks}
-          taskDraft={taskDraft}
-          taskPriority={taskPriority}
-          taskFilter={taskFilter}
-          onDraftChange={setTaskDraft}
-          onPriorityChange={setTaskPriority}
-          onFilterChange={setTaskFilter}
-          onAddTask={() => addTask()}
-          onToggleTask={toggleTask}
-          onDeleteTask={deleteTask}
-        />
-      ),
-    },
-    {
-      id: "notes",
-      title: "Scratchpad",
-      shortTitle: "Notes",
-      icon: <NotesIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <ScratchpadPanel
-          note={note}
-          onChange={setNote}
-          onInsertSnippet={(snippet) => {
-            setNote((prev) => `${prev}${snippet}`);
-            recordActivity("Inserted checklist snippet in Scratchpad");
-          }}
-        />
-      ),
-    },
-    {
-      id: "bookmarks",
-      title: "Bookmarks",
-      icon: <BookmarkIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: <BookmarksPanel />,
-    },
-    {
-      id: "metrics",
-      title: "Metrics",
-      icon: <MetricsIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <MetricsPanel
-          openTasks={openTasks}
-          completedTasks={completedTasks}
-          completionPercent={completionPercent}
-          activePanelCount={layoutMetrics.openCount}
-          totalPanelCount={6}
-          currentSplitDepth={layoutMetrics.splitDepth}
-          foldedCount={layoutMetrics.foldedCount}
-        />
-      ),
-    },
-    {
-      id: "activity",
-      title: "Activity",
-      icon: <ActivityIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <ActivityPanel
-          entries={activityLog}
-          onClear={() => {
-            setActivityLog([]);
-            notify("Cleared activity log");
-          }}
-        />
-      ),
-    },
-    {
-      id: "roadmap",
-      title: "Playground",
-      shortTitle: "API",
-      icon: <PlaygroundIcon className="size-3.5" />,
-      defaultOpen: false,
-      content: (
-        <RoadmapPanel
-          commandsRef={commandsRef}
-          onActionLog={(msg) => {
-            recordActivity(msg);
-            notify(msg);
-          }}
-        />
-      ),
-    },
-  ];
+  if (isIsolatedPreview) {
+    return (
+      <div
+        data-theme={activeTheme.id}
+        data-mode={activeTheme.mode}
+        style={activeTheme.vars as CSSProperties}
+        className="demo-shell h-dvh w-full overflow-hidden p-2"
+      >
+        <WorkspaceShowcase className="h-full" storageKey="rtw-preview-frame.layout.v1" />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -386,69 +147,207 @@ export default function App() {
       style={activeTheme.vars as CSSProperties}
       className="demo-shell min-h-dvh"
     >
-      {statusBanner && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="demo-toast fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-xl border border-(--rtw-border-strong) bg-(--rtw-surface) px-3.5 py-2 text-xs font-medium text-(--rtw-text-strong) shadow-[var(--rtw-shadow-dialog)] lg:bottom-4"
-        >
-          <span className="size-1.5 rounded-full bg-(--rtw-accent)" aria-hidden="true" />
-          <span>{statusBanner}</span>
-        </div>
-      )}
-
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      <ThemePicker
-        activeTheme={activeTheme}
-        onSelectTheme={handleSelectTheme}
-        mobile
-        open={mobileThemePickerOpen}
-        onOpenChange={setMobileThemePickerOpen}
-      />
 
-      <TilingWorkspace
-        commandsRef={commandsRef}
-        panels={panels}
-        defaultLayout={DEFAULT_DEMO_LAYOUT}
-        storageKey="meridian-rtw-demo.layout.v3"
-        onLayoutChange={handleLayoutChange}
-        renderTooltip={(props) => <DemoTooltip {...props} />}
-        onSaveAsDefault={(tree) => {
-          const msg = tree ? "Saved current split tree as default" : "No open panels to save";
-          recordActivity(msg);
-          notify(msg);
-        }}
-        renderTopBarActions={() => (
-          <div className="flex items-center gap-1.5">
+      {/* Website Header */}
+      <header className="sticky top-0 z-40 border-b border-(--rtw-border) bg-(--rtw-bg)/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-(--rtw-max-width,100rem) items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-6">
+            <a href="#top" className="flex items-center gap-2.5 text-(--rtw-text-strong) no-underline">
+              <BrandMark />
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold tracking-[-0.015em]">
+                  react-tiling-workspace
+                </span>
+                <span className="hidden rounded-full border border-(--rtw-border) bg-(--rtw-surface) px-2 py-0.5 font-mono text-[10px] font-medium text-(--rtw-text-subtle) sm:inline-block">
+                  v0.1.0
+                </span>
+              </div>
+            </a>
+
+            <nav aria-label="Primary" className="hidden items-center gap-5 text-xs font-medium text-(--rtw-text-muted) md:flex">
+              <a href="#preview" className="transition-colors hover:text-(--rtw-text-strong)">
+                Preview
+              </a>
+              <a href="#features" className="transition-colors hover:text-(--rtw-text-strong)">
+                Features
+              </a>
+              <a href="#install" className="transition-colors hover:text-(--rtw-text-strong)">
+                Installation
+              </a>
+              <a href="#about" className="transition-colors hover:text-(--rtw-text-strong)">
+                Developer
+              </a>
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-2">
             <ThemePicker activeTheme={activeTheme} onSelectTheme={handleSelectTheme} />
             <button
               type="button"
               onClick={() => setShortcutsOpen(true)}
               aria-label="Keyboard shortcuts"
               title="Keyboard shortcuts (?)"
-              className="hidden size-8 cursor-pointer items-center justify-center rounded-lg border border-transparent text-(--rtw-text-muted) transition-colors hover:border-(--rtw-border) hover:bg-(--rtw-surface-subtle) hover:text-(--rtw-text-strong) lg:inline-flex"
+              className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg border border-(--rtw-border) bg-(--rtw-surface) text-(--rtw-text-muted) transition-colors hover:border-(--rtw-border-strong) hover:text-(--rtw-text-strong)"
             >
-              <KeyboardIcon className="size-3.5" />
+              <KeyboardIcon />
             </button>
           </div>
-        )}
-        mobileQuickActions={[
-          {
-            id: "add-task",
-            label: "New Task",
-            icon: <TasksIcon className="size-4" />,
-            onSelect: () => {
-              addTask(`Quick mobile task #${tasks.length + 1}`);
-            },
-          },
-          {
-            id: "theme-picker",
-            label: "Themes",
-            icon: <PlaygroundIcon className="size-4" />,
-            onSelect: () => setMobileThemePickerOpen(true),
-          },
-        ]}
-      />
+        </div>
+      </header>
+
+      <main id="top" className="mx-auto max-w-(--rtw-max-width,100rem) px-4 pb-20 sm:px-6">
+        {/* Hero */}
+        <section className="py-12 sm:py-16">
+          <div className="max-w-3xl space-y-5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-(--rtw-border) bg-(--rtw-surface) px-3 py-1 text-xs font-medium text-(--rtw-text-muted) shadow-xs">
+              <span className="size-1.5 rounded-full bg-(--rtw-accent)" aria-hidden="true" />
+              <span>Zero runtime dependencies · Built for React &amp; Tailwind</span>
+            </div>
+            <h1 className="text-3xl font-bold tracking-[-0.03em] text-(--rtw-text-strong) sm:text-5xl sm:leading-[1.08]">
+              Recursive tiling workspaces, engineered for fluid focus.
+            </h1>
+            <p className="max-w-2xl text-base leading-relaxed text-(--rtw-text-muted) sm:text-lg">
+              A standalone, Tailwind-friendly split-pane workspace with draggable edges, magnetic
+              snap-folding rails, visual layout presets, and a liquid-morphing mobile bottom bar.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <a
+                href="#preview"
+                className="inline-flex h-10 items-center justify-center rounded-xl bg-(--rtw-accent) px-5 text-xs font-semibold text-(--rtw-accent-foreground) shadow-sm transition-colors hover:bg-(--rtw-accent-hover)"
+              >
+                Explore Component
+              </a>
+              <a
+                href="#install"
+                className="inline-flex h-10 items-center justify-center rounded-xl border border-(--rtw-border-strong) bg-(--rtw-surface) px-5 text-xs font-semibold text-(--rtw-text-strong) transition-colors hover:bg-(--rtw-surface-subtle)"
+              >
+                Installation Guide
+              </a>
+            </div>
+          </div>
+        </section>
+
+        {/* Shadcn-style Component Preview */}
+        <section id="preview" className="scroll-mt-20 space-y-4">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-bold tracking-[-0.02em] text-(--rtw-text-strong)">
+                Interactive Component
+              </h2>
+              <p className="text-sm text-(--rtw-text-subtle)">
+                Switch between Computer, Tab, and Mobile viewports or inspect the live source code.
+              </p>
+            </div>
+          </div>
+          <ComponentPreview activeTheme={activeTheme} />
+        </section>
+
+        {/* Feature List */}
+        <section id="features" className="scroll-mt-20 pt-16 sm:pt-20">
+          <div className="mb-8 max-w-2xl space-y-2">
+            <h2 className="text-2xl font-bold tracking-[-0.02em] text-(--rtw-text-strong)">
+              Built for real multi-pane workflows
+            </h2>
+            <p className="text-sm leading-relaxed text-(--rtw-text-muted)">
+              Everything needed for IDE-grade tiling on desktop and thumb-friendly navigation on mobile.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((feature) => (
+              <div
+                key={feature.title}
+                className="flex flex-col justify-between gap-3 rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) p-5 shadow-(--rtw-shadow-panel)"
+              >
+                <div className="space-y-2">
+                  <span className="inline-block rounded-md bg-(--rtw-accent-tint) px-2 py-0.5 font-mono text-[11px] font-semibold text-(--rtw-accent)">
+                    {feature.badge}
+                  </span>
+                  <h3 className="text-sm font-semibold text-(--rtw-text-strong)">
+                    {feature.title}
+                  </h3>
+                  <p className="text-xs leading-relaxed text-(--rtw-text-muted)">
+                    {feature.description}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Installation Guide */}
+        <section id="install" className="scroll-mt-20 pt-16 sm:pt-20">
+          <div className="mb-8 max-w-2xl space-y-2">
+            <h2 className="text-2xl font-bold tracking-[-0.02em] text-(--rtw-text-strong)">
+              Installation
+            </h2>
+            <p className="text-sm leading-relaxed text-(--rtw-text-muted)">
+              Install the package, import the base CSS variables, and drop{" "}
+              <code className="rounded bg-(--rtw-surface-subtle) px-1.5 py-0.5 font-mono text-xs text-(--rtw-text-strong)">
+                &lt;TilingWorkspace /&gt;
+              </code>{" "}
+              into your React or Next.js App Router project.
+            </p>
+          </div>
+          <InstallationGuide />
+        </section>
+
+        {/* Developer & Agency */}
+        <section id="about" className="scroll-mt-20 pt-16 sm:pt-20">
+          <div className="rounded-2xl border border-(--rtw-border) bg-(--rtw-surface) p-6 shadow-(--rtw-shadow-panel) sm:p-8">
+            <div className="grid gap-6 md:grid-cols-2 md:items-center">
+              <div className="space-y-2.5">
+                <span className="inline-block rounded-md bg-(--rtw-accent-tint) px-2 py-0.5 font-mono text-[11px] font-semibold text-(--rtw-accent)">
+                  Author &amp; Studio
+                </span>
+                <h2 className="text-xl font-bold tracking-[-0.02em] text-(--rtw-text-strong)">
+                  Crafted by Sahil Poonia at NLarge
+                </h2>
+                <p className="text-xs leading-relaxed text-(--rtw-text-muted) sm:text-sm">
+                  Designed and maintained as an open-source MIT workspace engine for modern React
+                  interfaces, studio tools, and multi-panel web applications.
+                </p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-(--rtw-border-muted) bg-(--rtw-surface-muted) p-4">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-(--rtw-text-faint)">
+                    Developer
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-(--rtw-text-strong)">
+                    Sahil Poonia
+                  </div>
+                  <a
+                    href="mailto:sahilpooniacorp@gmail.com"
+                    className="mt-1 inline-block truncate font-mono text-[11px] text-(--rtw-accent) hover:underline"
+                  >
+                    sahilpooniacorp@gmail.com
+                  </a>
+                </div>
+                <div className="rounded-xl border border-(--rtw-border-muted) bg-(--rtw-surface-muted) p-4">
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-(--rtw-text-faint)">
+                    Agency
+                  </div>
+                  <div className="mt-1 text-sm font-semibold text-(--rtw-text-strong)">
+                    NLarge
+                  </div>
+                  <div className="mt-1 text-[11px] text-(--rtw-text-subtle)">
+                    Product Engineering &amp; UI Systems
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="border-t border-(--rtw-border) bg-(--rtw-surface-header) py-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-2 px-4 text-xs text-(--rtw-text-subtle) sm:flex-row sm:px-6">
+          <span>
+            react-tiling-workspace · MIT License · Copyright © 2026 NLarge
+          </span>
+          <span>Built by Sahil Poonia</span>
+        </div>
+      </footer>
     </div>
   );
 }
