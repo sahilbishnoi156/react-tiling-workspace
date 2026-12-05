@@ -1,123 +1,178 @@
-# react-tiling-workspace
+<div align="center">
+  <h1>react-tiling-workspace</h1>
+  <p>
+    Modern, lightweight React and Next.js workspaces for recursive split-pane and mosaic layouts.
+    Drag, resize, snap-fold, and navigate panels across desktop and mobile with Tailwind and CSS variables.
+    Built by 
+    <a href="https://x.com/sahilpoonia_">@sahilpoonia_</a>
+    (<a href="https://nlargecorp.com">nlarge</a>).
+  </p>
+  <p>
+    <a href="https://www.npmjs.com/package/react-tiling-workspace"><img alt="npm version" src="https://img.shields.io/npm/v/react-tiling-workspace" /></a>
+    <a href="https://bundlephobia.com/package/react-tiling-workspace"><img alt="main JavaScript entry bundle size: 19.8 kB gzip" src="https://img.shields.io/badge/main%20JS-19.8%20kB%20gzip-2ea44f" /></a>
+    <a href="https://www.npmjs.com/package/react-tiling-workspace"><img alt="MIT license" src="https://img.shields.io/npm/l/react-tiling-workspace" /></a>
+    <br/>
+    <a href="https://github.com/sahilbishnoi156/react-tiling-workspace"><img alt="GitHub repository" src="https://img.shields.io/badge/GitHub-Repository-181717?logo=github&logoColor=white" /></a>
+    <img alt="zero regular dependencies" src="https://img.shields.io/badge/runtime%20dependencies-0-brightgreen" />
+    <img alt="React 18+" src="https://img.shields.io/badge/React-18%2B-61dafb" />
+  </p>
+  <p>
+    <a href="https://x.com/sahilpoonia_">X / Twitter</a> ·
+    <a href="https://sahilpoonia.dev">sahilpoonia.dev</a> ·
+    <a href="https://nlargecorp.com">nlargecorp.com</a>
+  </p>
+</div>
 
-A standalone, Tailwind-friendly React tiling workspace with a recursive, draggable/resizable split tree, layout presets, CSS variable theming, and a GPU-composited SVG liquid-morphing mobile bottom bar.
+<p align="center">
+  <sub>Bundle size is for the main JavaScript entry; React and React DOM are peer dependencies, and theme CSS is separate.</sub>
+</p>
 
 ## Features
 
-- **Recursive Drag & Drop Tiling**: Drag panel headers to any edge to create nested horizontal (side-by-side) or vertical (stacked) splits. Drag to the top bar to minimize.
-- **Resizable, Foldable Splits**: Resize split siblings, fold panels, maximize and restore panels. When a panel snaps closed, unaffected siblings keep their size while the open neighbor absorbs the freed space. Panels switch to a compact, clickable rail or bar when their available width or height is too small to use comfortably; titles and actions remain visible where space permits, and clicking restores reading size by borrowing from the sibling with the most spare room. Layout trees are limited to four split levels.
-- **Layout Picker Dialog**: Built-in preset arrangements (1–7 panels) with `onSaveAsDefault` and custom footer slots.
-- **Keyboard Shortcuts**: `1–9` focus/restore panels, `F` fold, `M` maximize/restore, `X` minimize, `R` reset layout.
-- **Liquid-Morphing Mobile Bottom Bar**: Responsive `<1024px` navigation with a sliding active indicator and SVG-filleted floating submenu pill (`prefers-reduced-motion` aware).
-- **Zero Runtime Dependencies**: Only `react` and `react-dom` peer dependencies; inline SVG icons and `--rtw-*` CSS custom properties.
+- **Recursive mosaic layouts.** Drag panels into nested horizontal or vertical splits.
+- **Resize and snap-fold.** Collapse panels into rails, then restore, maximize, or minimize them.
+- **Responsive mobile bottom-menu navigation.** Switch panels and access quick actions on smaller screens.
+- **Layout control.** Use 1–7-panel presets, keyboard shortcuts, controlled state, or localStorage persistence.
 
-## Installation
+## Install
 
 ```bash
 npm install react-tiling-workspace
 ```
 
-Import the default theme variables once in your app CSS:
+Import the default theme once in your global stylesheet:
 
 ```css
 @import "react-tiling-workspace/theme.css";
 ```
 
-## Quick Start
+### Package entry points
+
+| Import | Use |
+| --- | --- |
+| `react-tiling-workspace` | Full workspace and shared layout utilities. |
+| `react-tiling-workspace/mobile` | Standalone mobile bottom bar. |
+| `react-tiling-workspace/layout-picker` | Standalone layout picker dialog. |
+| `react-tiling-workspace/topbar` | Standalone workspace top bar. |
+| `react-tiling-workspace/server` | Server-safe layout helpers, types, and shortcut metadata. |
+| `react-tiling-workspace/shortcuts` | Default keyboard shortcut metadata only. |
+| `react-tiling-workspace/theme.css` | Default `--rtw-*` theme variables. Import once in your app stylesheet. |
+
+### Tailwind setup
+
+The package uses Tailwind utility classes. Make sure your Tailwind build scans the package output.
+
+Tailwind CSS v4, in your CSS file (adjust the path relative to that file):
+
+```css
+@import "tailwindcss";
+@source "../node_modules/react-tiling-workspace/dist";
+```
+
+Tailwind CSS v3, add the package output to `content` in `tailwind.config.js`:
+
+```js
+content: [
+  "./src/**/*.{js,ts,jsx,tsx}",
+  "./node_modules/react-tiling-workspace/dist/**/*.{js,mjs,cjs}",
+],
+```
+
+## Quick start
 
 ```tsx
+"use client";
+
 import { TilingWorkspace, type WorkspacePanelDef } from "react-tiling-workspace";
 
-const panels: WorkspacePanelDef[] = [
-  { id: "tasks", title: "Tasks", icon: <TasksIcon />, content: <Tasks /> },
-  { id: "notes", title: "Notes", icon: <NotesIcon />, content: <Notes /> },
-  { id: "activity", title: "Activity", icon: <ActivityIcon />, content: <Activity /> },
+type PanelId = "editor" | "preview";
+
+const panels: WorkspacePanelDef<PanelId>[] = [
+  {
+    id: "editor",
+    title: "Editor",
+    icon: "E",
+    content: <div>Write or edit content here.</div>,
+  },
+  {
+    id: "preview",
+    title: "Preview",
+    icon: "P",
+    content: <div>See the result in this panel.</div>,
+  },
 ];
 
 export function App() {
-  return (
-    <TilingWorkspace
-      panels={panels}
-      defaultLayout={{
-        type: "split",
-        direction: "horizontal",
-        children: [
-          { type: "panel", id: "tasks" },
-          {
-            type: "split",
-            direction: "vertical",
-            children: [
-              { type: "panel", id: "notes" },
-              { type: "panel", id: "activity" },
-            ],
-          },
-        ],
-      }}
-    />
-  );
-}
-```
-
-Each split must contain at least two children. Panel IDs must be unique and refer to declared panels; trees deeper than four split nodes on any root-to-panel path are rejected. Controlled layouts use `WorkspaceLayoutState` with the same recursive node under `tree`, alongside panel `folds` and `maximizedId`. `LayoutPreset.layout` uses the same split shape, with panel leaves expressed as zero-based `{ type: "panel", index }` positions in the active panel order.
-
-## Layout Persistence
-
-Uncontrolled layouts are saved to `localStorage` under `react-tiling-workspace.layout.v2` by default. Pass a custom `storageKey` to isolate workspaces, or `storageKey={null}` to disable persistence. Persisted trees are validated against the current panel IDs and depth limit before being restored. For controlled state, pass `layout` and update it from `onLayoutChange`.
-
-## Next.js App Router
-
-The main entry is a Client Component because the workspace uses interaction, browser storage, and event handlers. Server Components can still provide panel content and icons as React element slots:
-
-```tsx
-// app/workspace/page.tsx — Server Component
-import { TilingWorkspace, type WorkspacePanelDef } from "react-tiling-workspace";
-import { TasksView } from "./TasksView";
-import { TasksIcon } from "./TasksIcon";
-
-const panels: WorkspacePanelDef[] = [
-  { id: "tasks", title: "Tasks", icon: <TasksIcon />, content: <TasksView /> },
-];
-
-export default function WorkspacePage() {
   return <TilingWorkspace panels={panels} />;
 }
 ```
 
-Keep callback props (for example `onSaveAsDefault` and mobile action handlers) inside a Client Component. For server-safe layout helpers and shortcut metadata without importing the interactive UI, use `react-tiling-workspace/server`; shortcut metadata is also available from `react-tiling-workspace/shortcuts`.
+The default layout splits open panels evenly; pass `defaultLayout` to define a nested starting layout. Panel IDs must be unique, and each split must have at least two children.
 
-Optional UI pieces have their own client entry points: `react-tiling-workspace/mobile`, `react-tiling-workspace/layout-picker`, and `react-tiling-workspace/topbar`. Import only the standalone component you use instead of the full workspace entry.
+### Next.js App Router
 
-## Integrating Keyboard Shortcuts
+`TilingWorkspace` needs a Client Component boundary. Server Components can provide `content` and `icon` slots; callback props must be created on the client.
 
-The default shortcuts are exported as metadata so a host app can show them in its own help UI. Disable the workspace's built-in key handling when the host already owns those keys, then connect its command ref to the host's shortcut manager:
+## Props
+
+| Prop | Description |
+| --- | --- |
+| `panels` | **Required.** Panel IDs, titles, icons, content, and default-open state. |
+| `defaultLayout` | Initial split tree; omit for an even horizontal layout. |
+| `storageKey` | localStorage key (default `react-tiling-workspace.layout.v2`); `null` disables persistence. |
+| `layout` | Controlled state; use with `onLayoutChange`. |
+| `onLayoutChange` | Receives the next layout state. |
+| `commandsRef` | Exposes imperative panel and layout commands. |
+| `keyboardShortcuts` | Built-in shortcuts (default `true`); disable if the host handles keys. |
+| `embedded` | Bounded layout with simple mobile tabs (default `false`). |
+| `breakpointPx` | Desktop/mobile width threshold (default `1024`). |
+| `presets` | Override presets by number of active panels. |
+| `onSaveAsDefault` | Receives the current tree when saved as default. |
+| `renderTooltip` | Custom tooltip renderer. |
+| `renderTopBarActions` | Add custom top-bar actions. |
+| `renderLayoutFooterExtra` | Add picker footer content; receives `close`. |
+| `mobileQuickActions` | Actions for the mobile menu. |
+| `mobileQuickActionLabel` | Mobile menu label (default `"Actions"`). |
+| `mobileQuickActionIcon` | Mobile menu icon (default plus icon). |
+| `renderMobileBottomBar` | Replace the mobile bottom bar. |
+| `className` | Root classes; set a height when embedding. |
+
+## TypeScript types
+
+Types are included; no `@types` package is needed. Import them from the package entry point:
 
 ```tsx
-import { useRef } from "react";
-import {
-  TilingWorkspace,
-  type WorkspaceCommands,
-  type WorkspacePanelDef,
-} from "react-tiling-workspace";
-
-export function Workspace({ panels }: { panels: WorkspacePanelDef[] }) {
-  const commandsRef = useRef<WorkspaceCommands<string>>(null);
-  return (
-    <TilingWorkspace
-      panels={panels}
-      commandsRef={commandsRef}
-      keyboardShortcuts={false}
-    />
-  );
-}
+import { TilingWorkspace, type WorkspacePanelDef } from "react-tiling-workspace";
 ```
 
-Use `DEFAULT_WORKSPACE_SHORTCUTS` to populate the existing shortcut UI and call methods such as `commandsRef.current?.toggleFold()` from that UI's registered handlers.
+### Workspace and layouts
 
-## CSS Variable Theming
+- `WorkspacePanelDef<Id>` and `TilingWorkspaceProps<Id>` describe panels and workspace props.
+- `WorkspaceLayoutNode<Id>` and `WorkspaceLayoutState<Id>` describe recursive layouts and controlled state.
+- `WorkspaceLayoutTemplate` and `LayoutPreset` describe reusable layout presets.
+- `WorkspaceCommands<Id>` types the imperative API exposed through `commandsRef`.
 
-Override any `--rtw-*` variable on `:root` or a wrapper container:
+Splits use relative `sizes` and support a maximum depth of four.
+
+### Standalone components
+
+The package also exports `MobileBottomBarProps`, `MobileBottomBarItem`, `MobileBottomBarSubItem`, `LayoutPickerDialogProps`, and `WorkspaceTopBarProps` for the optional components.
+
+### Shared interaction types
+
+`WorkspaceIcon`, `RenderTooltip`, and `TooltipRenderProps` cover icons and tooltips; `FoldState` and `DropPosition` describe panel interactions.
+
+## Keyboard shortcuts
+
+`1–9` focus or restore; `F` folds; `M` maximizes; `X` minimizes; `R` resets. Import `react-tiling-workspace/shortcuts` for shortcut metadata. Disable `keyboardShortcuts` and use `commandsRef` to connect your own handler.
+
+## CSS variable theming
+
+Import the default theme once, then override any `--rtw-*` variable globally or on a wrapper:
 
 ```css
+@import "react-tiling-workspace/theme.css";
+
 :root {
   --rtw-accent: #1e4d3b;
   --rtw-accent-hover: #163a2c;
@@ -127,22 +182,14 @@ Override any `--rtw-*` variable on `:root` or a wrapper container:
 }
 ```
 
-## Local Development & Demo
+## AI coding agents
 
-```bash
-# Build the React client, server helpers, optional UI entries, and theme.css
-npm install
-npm run build
+Use documented public imports, match the installed package version, keep panel IDs unique and typed, and respect the Next.js Client Component boundary. Don't rely on internal `src` paths or invent unsupported props.
 
-# Run the development playground (workspace preview, viewport sizes, themes, and source)
-npm --prefix demo install
-npm run demo:dev
-```
+## Contributing
 
-`npm run dev` starts the demo's Vite server. The playground is for developing and inspecting the workspace component; the product website is maintained separately. Use `npm run dev:lib` to watch the library build, or `npm run dev:server` to watch the server-safe entry.
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for development setup, checks, and pull request guidance.
 
-## Releases
+## License
 
-Push a stable tag matching the `package.json` version (for example, `v1.2.3`) to run [the publish workflow](.github/workflows/publish.yml). It installs dependencies, type-checks, runs the test/build suite, builds the demo, and publishes the package to npm. Configure npm trusted publishing for this repository and the `publish.yml` workflow before creating a release tag.
-
-To notify a separate products-site repository after publishing, set the `PRODUCTS_REPOSITORY` Actions variable to its `owner/repository` name and add a `PRODUCTS_REPOSITORY_DISPATCH_TOKEN` Actions secret using a fine-grained token with **Contents: read and write** permission on that repository. The site repository must handle the `npm-package-published` `repository_dispatch` event, update the package version and lockfile, and open a pull request. If the variable is unset, the package is published without notifying another repository.
+MIT © 2026 Sahil Poonia (NLarge). See [LICENSE](./LICENSE).

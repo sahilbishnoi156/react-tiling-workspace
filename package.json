@@ -1,19 +1,31 @@
 {
   "name": "react-tiling-workspace",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
-  "description": "Standalone, Tailwind-friendly React tiling workspace with draggable/resizable split columns, layout presets, CSS variable theming, and a liquid-morphing mobile bottom bar.",
+  "description": "A lightweight React and Next.js tiling workspace for dashboards and mosaic-style split-pane layouts, with draggable panels, snap-folding, responsive mobile navigation, Tailwind, and CSS-variable theming.",
   "keywords": [
     "react",
+    "nextjs",
     "tiling",
     "workspace",
+    "workspace-layout",
     "split-pane",
+    "split-view",
+    "mosaic",
+    "mosaic-layout",
+    "resizable-panels",
     "layout",
     "dashboard",
+    "panel-layout",
     "tailwind",
+    "mobile-navigation",
     "mobile-bottom-bar"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sahilbishnoi156/react-tiling-workspace.git"
+  },
   "sideEffects": [
     "**/*.css"
   ],
