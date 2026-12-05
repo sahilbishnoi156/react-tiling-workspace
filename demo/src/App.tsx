@@ -9,6 +9,7 @@ import {
 } from "react-tiling-workspace";
 import {
   ActivityPanel,
+  BookmarksPanel,
   MetricsPanel,
   RoadmapPanel,
   ScratchpadPanel,
@@ -52,6 +53,12 @@ const NotesIcon = (p: SVGProps<SVGSVGElement>) => (
     <polyline points="14 2 14 8 20 8" />
     <line x1="16" y1="13" x2="8" y2="13" />
     <line x1="16" y1="17" x2="8" y2="17" />
+  </Svg>
+);
+
+const BookmarkIcon = (p: SVGProps<SVGSVGElement>) => (
+  <Svg {...p}>
+    <path d="M6 4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18l-6-4-6 4z" />
   </Svg>
 );
 
@@ -134,6 +141,7 @@ Zero-dependency recursive tiling workspace built for React & Tailwind.
 export default function App() {
   const commandsRef = useRef<WorkspaceCommands<DemoPanelId> | null>(null);
   const [themeId, setThemeId] = useState("obsidian");
+  const [mobileThemePickerOpen, setMobileThemePickerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   const [tasks, setTasks] = useState<DemoTask[]>([
@@ -298,86 +306,6 @@ export default function App() {
       ),
     },
     {
-      id: "tasks2",
-      title: "Tasks2",
-      icon: <TasksIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <TasksPanel
-          tasks={tasks}
-          taskDraft={taskDraft}
-          taskPriority={taskPriority}
-          taskFilter={taskFilter}
-          onDraftChange={setTaskDraft}
-          onPriorityChange={setTaskPriority}
-          onFilterChange={setTaskFilter}
-          onAddTask={() => addTask()}
-          onToggleTask={toggleTask}
-          onDeleteTask={deleteTask}
-        />
-      ),
-    },
-    {
-      id: "tasks3",
-      title: "Tasks3",
-      icon: <TasksIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <TasksPanel
-          tasks={tasks}
-          taskDraft={taskDraft}
-          taskPriority={taskPriority}
-          taskFilter={taskFilter}
-          onDraftChange={setTaskDraft}
-          onPriorityChange={setTaskPriority}
-          onFilterChange={setTaskFilter}
-          onAddTask={() => addTask()}
-          onToggleTask={toggleTask}
-          onDeleteTask={deleteTask}
-        />
-      ),
-    },
-    {
-      id: "tasks4",
-      title: "Tasks4",
-      icon: <TasksIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <TasksPanel
-          tasks={tasks}
-          taskDraft={taskDraft}
-          taskPriority={taskPriority}
-          taskFilter={taskFilter}
-          onDraftChange={setTaskDraft}
-          onPriorityChange={setTaskPriority}
-          onFilterChange={setTaskFilter}
-          onAddTask={() => addTask()}
-          onToggleTask={toggleTask}
-          onDeleteTask={deleteTask}
-        />
-      ),
-    },
-    {
-      id: "tasks5",
-      title: "Tasks5",
-      icon: <TasksIcon className="size-3.5" />,
-      defaultOpen: true,
-      content: (
-        <TasksPanel
-          tasks={tasks}
-          taskDraft={taskDraft}
-          taskPriority={taskPriority}
-          taskFilter={taskFilter}
-          onDraftChange={setTaskDraft}
-          onPriorityChange={setTaskPriority}
-          onFilterChange={setTaskFilter}
-          onAddTask={() => addTask()}
-          onToggleTask={toggleTask}
-          onDeleteTask={deleteTask}
-        />
-      ),
-    },
-    {
       id: "notes",
       title: "Scratchpad",
       shortTitle: "Notes",
@@ -395,6 +323,13 @@ export default function App() {
       ),
     },
     {
+      id: "bookmarks",
+      title: "Bookmarks",
+      icon: <BookmarkIcon className="size-3.5" />,
+      defaultOpen: true,
+      content: <BookmarksPanel />,
+    },
+    {
       id: "metrics",
       title: "Metrics",
       icon: <MetricsIcon className="size-3.5" />,
@@ -405,7 +340,7 @@ export default function App() {
           completedTasks={completedTasks}
           completionPercent={completionPercent}
           activePanelCount={layoutMetrics.openCount}
-          totalPanelCount={5}
+          totalPanelCount={6}
           currentSplitDepth={layoutMetrics.splitDepth}
           foldedCount={layoutMetrics.foldedCount}
         />
@@ -463,6 +398,13 @@ export default function App() {
       )}
 
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <ThemePicker
+        activeTheme={activeTheme}
+        onSelectTheme={handleSelectTheme}
+        mobile
+        open={mobileThemePickerOpen}
+        onOpenChange={setMobileThemePickerOpen}
+      />
 
       <TilingWorkspace
         commandsRef={commandsRef}
@@ -500,14 +442,10 @@ export default function App() {
             },
           },
           {
-            id: "theme-cycle",
-            label: "Next Theme",
+            id: "theme-picker",
+            label: "Themes",
             icon: <PlaygroundIcon className="size-4" />,
-            onSelect: () => {
-              const nextIdx =
-                (STUDIO_THEMES.findIndex((t) => t.id === themeId) + 1) % STUDIO_THEMES.length;
-              handleSelectTheme(STUDIO_THEMES[nextIdx]);
-            },
+            onSelect: () => setMobileThemePickerOpen(true),
           },
         ]}
       />

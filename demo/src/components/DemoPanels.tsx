@@ -1,8 +1,7 @@
 import { useState, type RefObject } from "react";
 import type { WorkspaceCommands } from "react-tiling-workspace";
 
-export type DemoPanelId = "tasks" | "notes" | "metrics" | "activity" | "roadmap" | "tasks2" | "tasks3" | "tasks4" 
- | "tasks5";
+export type DemoPanelId = "tasks" | "notes" | "metrics" | "activity" | "roadmap" | "bookmarks";
 
 export type DemoTask = {
   id: number;
@@ -500,6 +499,46 @@ export function ActivityPanel({ entries, onClear }: ActivityPanelProps) {
           </ol>
         )}
       </div>
+    </div>
+  );
+}
+
+const BOOKMARKS = [
+  { title: "React", description: "Learn the library fundamentals.", href: "https://react.dev/learn" },
+  {
+    title: "TypeScript",
+    description: "Explore the language handbook.",
+    href: "https://www.typescriptlang.org/docs/",
+  },
+  {
+    title: "Tailwind CSS",
+    description: "Browse utility classes and guides.",
+    href: "https://tailwindcss.com/docs",
+  },
+];
+
+export function BookmarksPanel() {
+  return (
+    <div className="min-h-0 flex-1 overflow-auto p-3.5">
+      <ul className="space-y-2">
+        {BOOKMARKS.map((bookmark) => (
+          <li key={bookmark.title}>
+            <a
+              href={bookmark.href}
+              target="_blank"
+              rel="noreferrer"
+              className="block rounded-lg border border-(--rtw-border) bg-(--rtw-surface-muted) px-3 py-2.5 transition-colors hover:border-(--rtw-accent)/60 hover:bg-(--rtw-accent-tint)"
+            >
+              <span className="block text-xs font-semibold text-(--rtw-text-strong)">
+                {bookmark.title}
+              </span>
+              <span className="mt-0.5 block text-[11px] text-(--rtw-text-subtle)">
+                {bookmark.description}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

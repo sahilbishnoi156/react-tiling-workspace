@@ -65,7 +65,6 @@ export const DEFAULT_LAYOUT_PRESETS: Record<number, LayoutPreset[]> = {
     { id: "6-2x3", label: "2 × 3 Grid", layout: columnsTemplate([3, 3]) },
     { id: "6-1-2-3", label: "Cascade 1-2-3", layout: columnsTemplate([1, 2, 3]) },
     { id: "6-1-1-2-2", label: "Two Cols + 2 × 2", layout: columnsTemplate([1, 1, 2, 2]) },
-    { id: "6-cols", label: "Six Columns", layout: columnsTemplate([1, 1, 1, 1, 1, 1]) },
   ],
   7: [
     { id: "7-2-2-3", label: "2 + 2 + 3 Studio", layout: columnsTemplate([2, 2, 3]) },
@@ -78,6 +77,30 @@ export const DEFAULT_LAYOUT_PRESETS: Record<number, LayoutPreset[]> = {
 
 function generateFallbackPresets(count: number): LayoutPreset[] {
   if (count <= 1) return DEFAULT_LAYOUT_PRESETS[1];
+  if (count > 5) {
+    const makeBalancedColumns = (columnCount: number) => {
+      const base = Math.floor(count / columnCount);
+      const extraPanels = count % columnCount;
+      return Array.from(
+        { length: columnCount },
+        (_, index) => base + (index < extraPanels ? 1 : 0),
+      );
+    };
+    const gridColumns = makeBalancedColumns(Math.ceil(Math.sqrt(count)));
+    const twoColumns = makeBalancedColumns(2);
+    return [
+      {
+        id: `${count}-grid`,
+        label: `${gridColumns.join(" + ")} Grid`,
+        layout: columnsTemplate(gridColumns),
+      },
+      {
+        id: `${count}-2cols`,
+        label: `${twoColumns.join(" + ")} Split`,
+        layout: columnsTemplate(twoColumns),
+      },
+    ];
+  }
   const cols = Array.from({ length: count }, () => 1);
   const half = Math.ceil(count / 2);
   const twoCols = [half, count - half].filter((n) => n > 0);
@@ -153,24 +176,39 @@ export function LayoutPickerDialog({
       return (
         <div
           key={key}
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[5px] border transition-colors ${
+          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[6px] border transition-colors duration-150 ${
             current
-              ? "border-[var(--rtw-accent,#6366f1)]/55 bg-[var(--rtw-surface,#ffffff)]"
-              : "border-[var(--rtw-border-strong,#c9d3e2)]/80 bg-[var(--rtw-surface,#ffffff)] group-hover:border-[var(--rtw-accent,#6366f1)]/45"
+              ? "border-[var(--rtw-accent,#6366f1)]/45 bg-[var(--rtw-surface,#ffffff)] shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+              : "border-[var(--rtw-border-strong,#c9d3e2)]/85 bg-[var(--rtw-surface,#ffffff)] shadow-[0_1px_2px_rgba(15,23,42,0.03)] group-hover:border-[var(--rtw-accent,#6366f1)]/45"
           }`}
         >
           {/* Mini Panel Chrome Header */}
           <div
-            className={`h-[6px] w-full shrink-0 border-b ${
+            className={`flex h-[8px] w-full shrink-0 items-center border-b px-1.5 transition-colors duration-150 ${
               current
                 ? "border-[var(--rtw-accent,#6366f1)]/20 bg-[var(--rtw-accent-tint,rgba(99,102,241,0.14))]"
-                : "border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)]"
+                : "border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] group-hover:bg-[var(--rtw-accent-tint,rgba(99,102,241,0.08))]"
             }`}
-          />
-          {/* Subtle Architectural Content Lines */}
-          <div className="flex flex-1 flex-col justify-center gap-1 p-1.5 opacity-45">
-            <div className="h-[2.5px] w-2/3 rounded-full bg-[var(--rtw-border-strong,#c9d3e2)]" />
-            <div className="h-[2.5px] w-1/2 rounded-full bg-[var(--rtw-border,#dfe5ef)]" />
+          >
+            <span
+              className={`h-[2.5px] w-3.5 rounded-full transition-colors duration-150 ${
+                current
+                  ? "bg-[var(--rtw-accent,#6366f1)]/60"
+                  : "bg-[var(--rtw-border-strong,#c9d3e2)] group-hover:bg-[var(--rtw-accent,#6366f1)]/45"
+              }`}
+            />
+          </div>
+          {/* Subtle Slot Index */}
+          <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-1">
+            <span
+              className={`text-[11px] font-semibold leading-none tabular-nums transition-colors duration-150 ${
+                current
+                  ? "text-[var(--rtw-accent,#6366f1)]/85"
+                  : "text-[var(--rtw-text-faint,#94a3b8)]/80 group-hover:text-[var(--rtw-text-subtle,#64748b)]"
+              }`}
+            >
+              {node.index + 1}
+            </span>
           </div>
         </div>
       );
@@ -178,7 +216,7 @@ export function LayoutPickerDialog({
     return (
       <div
         key={key}
-        className={`flex min-h-0 min-w-0 flex-1 gap-1 ${node.direction === "horizontal" ? "flex-row" : "flex-col"}`}
+        className={`flex min-h-0 min-w-0 flex-1 gap-2 ${node.direction === "horizontal" ? "flex-row" : "flex-col"}`}
       >
         {node.children.map((child, index) => renderPreview(child, current, `${key}-${index}`))}
       </div>
@@ -217,11 +255,11 @@ export function LayoutPickerDialog({
           onClick={() => setOpen(false)}
         >
           <div
-            className="rtw-animate-modal w-full max-w-3xl overflow-hidden rounded-[var(--rtw-radius-dialog,1rem)] border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)] shadow-[var(--rtw-shadow-dialog)]"
+            className="rtw-animate-modal flex max-h-[calc(100dvh-2rem)] w-full max-w-6xl flex-col overflow-hidden rounded-[var(--rtw-radius-dialog,1rem)] border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface,#ffffff)] shadow-[var(--rtw-shadow-dialog)]"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-5 py-4">
+            <div className="flex shrink-0 items-center justify-between border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-6 py-4">
               <div className="flex items-center gap-3">
                 <span className="grid size-9 place-items-center rounded-xl bg-[var(--rtw-accent-tint,rgba(99,102,241,0.12))] text-[var(--rtw-accent,#6366f1)]">
                   <LayoutIcon className="size-4.5" />
@@ -234,7 +272,7 @@ export function LayoutPickerDialog({
                     Workspace Layouts
                   </h2>
                   <p className="text-xs text-[var(--rtw-text-subtle,#64748b)]">
-                    Pick a panel count and click any blueprint to rearrange instantly.
+                    Choose a panel count and click any layout to arrange your workspace.
                   </p>
                 </div>
               </div>
@@ -248,12 +286,17 @@ export function LayoutPickerDialog({
               </button>
             </div>
 
-            <div className="space-y-5 p-5">
+            <div className="space-y-5 overflow-y-auto p-6">
               {/* Segmented Panel Count Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs font-medium text-[var(--rtw-text-muted,#475569)]">
-                  Visible panels
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-[var(--rtw-text-muted,#475569)]">
+                    Visible panels
+                  </span>
+                  <span className="rounded-md bg-[var(--rtw-surface-subtle,#edf1f7)] px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-[var(--rtw-text-subtle,#64748b)]">
+                    {presets.length} {presets.length === 1 ? "layout" : "layouts"}
+                  </span>
+                </div>
                 <div
                   role="group"
                   aria-label="Number of panels"
@@ -281,7 +324,7 @@ export function LayoutPickerDialog({
               </div>
 
               {/* Miniature Workspace Blueprint Grid */}
-              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {presets.map((preset) => {
                   const isCurrent = layoutTemplateSignature(preset.layout) === currentSignature;
                   return (
@@ -290,33 +333,26 @@ export function LayoutPickerDialog({
                       type="button"
                       aria-label={`Apply ${preset.label}`}
                       aria-pressed={isCurrent}
+                      title={preset.label}
                       onClick={() => {
                         onApplyLayout(preset.layout);
                         setOpen(false);
                       }}
-                      className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition-all duration-150 ${
+                      className={`group relative flex aspect-[16/10] w-full cursor-pointer overflow-hidden rounded-xl border p-3 text-left transition-all duration-150 ${
                         isCurrent
-                          ? "border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint,rgba(99,102,241,0.08))] ring-1 ring-[var(--rtw-accent-ring)]"
-                          : "border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-muted,#f4f7fb)] hover:-translate-y-0.5 hover:border-[var(--rtw-accent,#6366f1)]/60 hover:bg-[var(--rtw-surface,#ffffff)] hover:shadow-md"
+                          ? "border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint,rgba(99,102,241,0.08))] ring-2 ring-[var(--rtw-accent-ring,rgba(99,102,241,0.48))] shadow-sm"
+                          : "border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-bg,#f1f4f9)] hover:-translate-y-0.5 hover:border-[var(--rtw-accent,#6366f1)]/60 hover:bg-[var(--rtw-surface-subtle,#edf1f7)] hover:shadow-md"
                       }`}
                     >
-                      <div className="flex h-24 w-full bg-[var(--rtw-bg,#f1f4f9)] p-2 sm:h-26">
-                        {renderPreview(preset.layout, isCurrent)}
-                      </div>
-                      <div className="flex items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#eaedf4)] px-3 py-2">
+                      {renderPreview(preset.layout, isCurrent)}
+                      {isCurrent && (
                         <span
-                          className={`truncate text-xs font-medium ${
-                            isCurrent
-                              ? "font-semibold text-[var(--rtw-accent,#6366f1)]"
-                              : "text-[var(--rtw-text,#1e293b)] group-hover:text-[var(--rtw-text-strong,#0f172a)]"
-                          }`}
+                          aria-hidden="true"
+                          className="absolute right-2 top-2 z-10 grid size-5 place-items-center rounded-full bg-[var(--rtw-accent,#6366f1)] text-[var(--rtw-accent-foreground,#ffffff)] shadow-sm ring-2 ring-[var(--rtw-surface,#ffffff)]"
                         >
-                          {preset.label}
+                          <CheckIcon className="size-3" />
                         </span>
-                        {isCurrent && (
-                          <CheckIcon className="size-3.5 shrink-0 text-[var(--rtw-accent,#6366f1)]" />
-                        )}
-                      </div>
+                      )}
                     </button>
                   );
                 })}
@@ -325,7 +361,7 @@ export function LayoutPickerDialog({
 
             {/* Footer */}
             {(onSaveAsDefault || renderFooterExtra) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-5 py-3">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-6 py-3.5">
                 {onSaveAsDefault ? (
                   <button
                     type="button"

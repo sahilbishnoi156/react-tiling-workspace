@@ -153,7 +153,7 @@ export function TilingWorkspace<Id extends string = string>({
   renderTopBarActions,
   renderLayoutFooterExtra,
   mobileQuickActions,
-  mobileQuickActionLabel = "Quick Action",
+  mobileQuickActionLabel = "Actions",
   mobileQuickActionIcon = <PlusIcon />,
   renderMobileBottomBar,
   className,

@@ -455,8 +455,21 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                       : "h-2.5 cursor-row-resize"
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    data-divider-track
+                    className={`pointer-events-none absolute rounded-full bg-[var(--rtw-accent-ring-subtle,rgba(99,102,241,0.28))] ${
+                      node.direction === "horizontal"
+                        ? "inset-y-0 left-1/2 w-[2px] -translate-x-1/2"
+                        : "inset-x-0 top-1/2 h-[2px] -translate-y-1/2"
+                    } ${
+                      isDividerActive
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100"
+                    }`}
+                  />
                   <div
-                    className={`rounded-full transition-all duration-150 ${
+                    className={`relative rounded-full transition-all duration-150 ${
                       node.direction === "horizontal"
                         ? isDividerActive
                           ? "h-12 w-1 bg-[var(--rtw-accent,#6366f1)] shadow-[0_0_10px_var(--rtw-accent-ring,rgba(99,102,241,0.48))]"
@@ -578,6 +591,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 onToggleFold(node.id);
               }}
               aria-label={foldLabel}
+              title={`${foldLabel} (F)`}
               style={{
                 width: showVerticalRailDetails ? 32 : compactButtonSize,
                 height: showVerticalRailDetails ? 32 : compactButtonSize,
@@ -603,7 +617,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
             }}
             aria-label={`Expand ${panel.title}`}
             title={`Click to expand ${panel.title} · Drag to move`}
-            className="flex min-h-0 flex-1 w-full cursor-pointer items-center justify-center overflow-hidden px-1 py-2 text-[var(--rtw-text-muted,#475569)] transition-colors hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--rtw-accent,#6366f1)]"
+            className="flex min-h-0 flex-1 w-full cursor-pointer items-start justify-center overflow-hidden px-1 pt-2.5 pb-2 text-[var(--rtw-text-muted,#475569)] transition-colors hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[var(--rtw-accent,#6366f1)]"
           >
             <span className="max-h-full truncate text-[12px] font-semibold tracking-[0.02em] [writing-mode:vertical-rl] rotate-180">
               {panel.title}
@@ -621,6 +635,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onToggleFold(node.id);
                 }}
                 aria-label={`Unfold ${panel.title} rail`}
+                title={`${foldLabel} (F)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-accent,#6366f1)]"
               >
                 {renderFoldChevron(unfoldDirectionSide)}
@@ -634,6 +649,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMaximize(node.id);
                 }}
                 aria-label={maximizeLabel}
+                title={`${maximizeLabel} (M)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
                 <MaximizeIcon className="size-3.5" />
@@ -647,6 +663,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMinimize(node.id);
                 }}
                 aria-label={`Minimize ${panel.title}`}
+                title={`Minimize ${panel.title} to top bar (X)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
                 <MinusIcon className="size-3.5" />
@@ -737,6 +754,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onToggleFold(node.id);
                 }}
                 aria-label={foldLabel}
+                title={`${foldLabel} (F)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
               >
                 {renderFoldChevron(unfoldDirectionSide)}
@@ -750,6 +768,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMinimize(node.id);
                 }}
                 aria-label={`Minimize ${panel.title}`}
+                title={`Minimize ${panel.title} to top bar (X)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
                 <MinusIcon className="size-3.5" />
@@ -763,6 +782,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMaximize(node.id);
                 }}
                 aria-label={maximizeLabel}
+                title={`${maximizeLabel} (M)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
                 <MaximizeIcon className="size-3.5" />
@@ -886,6 +906,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                     onRestoreCompactPanel(node.id, path, "vertical");
                   }}
                   aria-label={restoreLabel}
+                  title={restoreLabel}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
                 >
                   {renderFoldChevron(unfoldDirectionSide)}
@@ -899,6 +920,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                     onMinimize(node.id);
                   }}
                   aria-label={`Minimize ${panel.title}`}
+                  title={`Minimize ${panel.title} to top bar (X)`}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
                 >
                   <MinusIcon className="size-3.5" />
@@ -912,6 +934,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                     onMaximize(node.id);
                   }}
                   aria-label={maximizeLabel}
+                  title={`${maximizeLabel} (M)`}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
                 >
                   <MaximizeIcon className="size-3.5" />
@@ -951,10 +974,12 @@ export function WorkspaceLayoutNodeView<Id extends string>({
           onDragStart={handleHeaderDragStart}
           onDragEnd={onDragEnd}
           onDoubleClick={() => onMaximize(node.id)}
-          title="Double-click to maximize or restore · Drag to rearrange"
           className="flex h-10 shrink-0 cursor-grab select-none items-center justify-between gap-2 border-b border-[var(--rtw-border-muted,#eaedf4)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 active:cursor-grabbing"
         >
-          <div className="flex min-w-0 items-center gap-2">
+          <div
+            title="Double-click to maximize or restore · Drag to rearrange"
+            className="flex min-w-0 flex-1 items-center gap-2"
+          >
             {!isMaximized && (
               <span
                 aria-hidden="true"
@@ -988,6 +1013,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                     onToggleFold(node.id);
                   }}
                   aria-label={foldLabel}
+                  title={`${foldLabel} (F)`}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
                 >
                   {renderFoldChevron(foldDirectionSide)}
@@ -1002,6 +1028,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMinimize(node.id);
                 }}
                 aria-label={`Minimize ${panel.title}`}
+                title={`Minimize ${panel.title} to top bar (X)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
               >
                 <MinusIcon className="size-3.5" />
@@ -1015,6 +1042,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   onMaximize(node.id);
                 }}
                 aria-label={maximizeLabel}
+                title={`${maximizeLabel} (M)`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
               >
                 {isMaximized ? <MinimizeIcon className="size-3.5" /> : <MaximizeIcon className="size-3.5" />}
