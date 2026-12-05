@@ -22,16 +22,18 @@ import {
   VERTICAL_FOLDED_BAR_PX,
 } from "../layout";
 import {
-  DockIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
   GripVerticalIcon,
   MaximizeIcon,
   MinimizeIcon,
-  PanelFoldHorizontalIcon,
-  PanelFoldVerticalIcon,
-  PanelUnfoldHorizontalIcon,
-  PanelUnfoldVerticalIcon,
+  MinusIcon,
 } from "./icons";
 import { TooltipSlot } from "./TooltipSlot";
+
+export type FoldSide = "left" | "right" | "up" | "down";
 
 export type NearFoldTarget = {
   pathKey: string;
@@ -42,7 +44,9 @@ export type WorkspaceLayoutNodeViewProps<Id extends string> = {
   node: LayoutNode<Id>;
   path: number[];
   parentDirection: "horizontal" | "vertical" | null;
+  parentFoldSide?: FoldSide | null;
   collapsedAxis?: "horizontal" | "vertical" | null;
+  collapsedFoldSide?: FoldSide | null;
   panels: Map<Id, WorkspacePanelDef<Id>>;
   folds: Partial<Record<Id, FoldState>>;
   maximizedId: Id | null;
@@ -106,6 +110,55 @@ function getDropLabel(position: DropPosition): string {
   }
 }
 
+function getOppositeFoldSide(side: FoldSide): FoldSide {
+  switch (side) {
+    case "left":
+      return "right";
+    case "right":
+      return "left";
+    case "up":
+      return "down";
+    case "down":
+      return "up";
+  }
+}
+
+function getSlotFoldSide<Id extends string>(
+  direction: "horizontal" | "vertical",
+  children: readonly LayoutNode<Id>[],
+  index: number,
+  folds: Partial<Record<Id, FoldState>>,
+): FoldSide {
+  const allBeforeFolded =
+    index > 0 && children.slice(0, index).every((child) => isNodeFolded(child, folds));
+  const allAfterFolded =
+    index < children.length - 1 &&
+    children.slice(index + 1).every((child) => isNodeFolded(child, folds));
+
+  if (direction === "horizontal") {
+    if (index === 0 || allBeforeFolded) return "left";
+    if (index === children.length - 1 || allAfterFolded) return "right";
+    return index < children.length / 2 ? "left" : "right";
+  }
+
+  if (index === 0 || allBeforeFolded) return "up";
+  if (index === children.length - 1 || allAfterFolded) return "down";
+  return index < children.length / 2 ? "up" : "down";
+}
+
+function renderFoldChevron(side: FoldSide, className = "size-3.5") {
+  switch (side) {
+    case "left":
+      return <ChevronLeftIcon className={className} />;
+    case "right":
+      return <ChevronRightIcon className={className} />;
+    case "up":
+      return <ChevronUpIcon className={className} />;
+    case "down":
+      return <ChevronDownIcon className={className} />;
+  }
+}
+
 function DropZoneOverlay({
   position,
   compact = false,
@@ -165,7 +218,9 @@ export function WorkspaceLayoutNodeView<Id extends string>({
   node,
   path,
   parentDirection,
+  parentFoldSide = null,
   collapsedAxis = null,
+  collapsedFoldSide = null,
   panels,
   folds,
   maximizedId,
@@ -275,9 +330,12 @@ export function WorkspaceLayoutNodeView<Id extends string>({
           const isNearFold =
             nearFoldTarget?.pathKey === pathKey && nearFoldTarget.childIndex === index;
 
+          const slotFoldSide = getSlotFoldSide(node.direction, node.children, index, folds);
           let childCollapsedAxis: "horizontal" | "vertical" | null = collapsedAxis;
+          let childCollapsedFoldSide: FoldSide | null = collapsedFoldSide;
           if (!collapsedAxis && childIsFolded && !containsMaximized) {
             childCollapsedAxis = node.direction;
+            childCollapsedFoldSide = slotFoldSide;
           }
 
           const shouldCollapseSlot =
@@ -337,7 +395,9 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   node={child}
                   path={childPath}
                   parentDirection={node.direction}
+                  parentFoldSide={slotFoldSide}
                   collapsedAxis={childCollapsedAxis}
+                  collapsedFoldSide={childCollapsedFoldSide}
                   panels={panels}
                   folds={folds}
                   maximizedId={maximizedId}
@@ -368,11 +428,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                     className="rtw-animate-drop pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-[var(--rtw-radius-panel,0.875rem)] border-2 border-dashed border-[var(--rtw-accent,#6366f1)] bg-[var(--rtw-accent-tint-strong,rgba(99,102,241,0.18))] backdrop-blur-[2px]"
                   >
                     <div className="flex flex-col items-center gap-1 rounded-lg bg-[var(--rtw-surface,#ffffff)]/95 px-2.5 py-1.5 text-[11px] font-semibold text-[var(--rtw-accent,#6366f1)] shadow-md">
-                      {node.direction === "horizontal" ? (
-                        <PanelFoldHorizontalIcon className="size-4" />
-                      ) : (
-                        <PanelFoldVerticalIcon className="size-4" />
-                      )}
+                      {renderFoldChevron(slotFoldSide, "size-4")}
                       <span className="whitespace-nowrap">Fold</span>
                     </div>
                   </div>
@@ -454,7 +510,9 @@ export function WorkspaceLayoutNodeView<Id extends string>({
 
   const foldLabel = folded ? `Unfold ${panel.title}` : `Fold ${panel.title}`;
   const maximizeLabel = isMaximized ? `Restore ${panel.title}` : `Maximize ${panel.title}`;
-  const foldDirectionIsHorizontal = parentDirection === "horizontal";
+  const foldDirectionSide: FoldSide =
+    collapsedFoldSide ?? parentFoldSide ?? (parentDirection === "horizontal" ? "left" : "up");
+  const unfoldDirectionSide: FoldSide = getOppositeFoldSide(foldDirectionSide);
   const canFold = !isMaximized && parentDirection !== null;
 
   const handleHeaderDragStart = (event: DragEvent<HTMLElement>) => {
@@ -565,7 +623,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 aria-label={`Unfold ${panel.title} rail`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-accent,#6366f1)]"
               >
-                <PanelUnfoldHorizontalIcon className="size-3.5" />
+                {renderFoldChevron(unfoldDirectionSide)}
               </button>
             </TooltipSlot>
             <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]} side="right">
@@ -591,7 +649,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 aria-label={`Minimize ${panel.title}`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
-                <DockIcon className="size-3.5" />
+                <MinusIcon className="size-3.5" />
               </button>
             </TooltipSlot>
           </div>
@@ -664,9 +722,6 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-[var(--rtw-text-strong,#0f172a)]">
                   {panel.title}
                 </h2>
-                <span className="hidden text-[11px] font-medium text-[var(--rtw-text-faint,#94a3b8)] sm:inline">
-                  · Collapsed
-                </span>
               </>
             )}
           </button>
@@ -684,7 +739,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 aria-label={foldLabel}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
               >
-                <PanelUnfoldVerticalIcon className="size-3.5" />
+                {renderFoldChevron(unfoldDirectionSide)}
               </button>
             </TooltipSlot>
             <TooltipSlot renderTooltip={renderTooltip} label={`Dock ${panel.title}`} shortcut={["X"]}>
@@ -697,7 +752,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 aria-label={`Minimize ${panel.title}`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
               >
-                <DockIcon className="size-3.5" />
+                <MinusIcon className="size-3.5" />
               </button>
             </TooltipSlot>
             <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
@@ -833,7 +888,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   aria-label={restoreLabel}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-accent,#6366f1)] transition-colors hover:bg-[var(--rtw-accent-tint)]"
                 >
-                  <PanelUnfoldVerticalIcon className="size-3.5" />
+                  {renderFoldChevron(unfoldDirectionSide)}
                 </button>
               </TooltipSlot>
               <TooltipSlot renderTooltip={renderTooltip} label={`Minimize ${panel.title}`} shortcut={["X"]}>
@@ -846,7 +901,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   aria-label={`Minimize ${panel.title}`}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)]"
                 >
-                  <DockIcon className="size-3.5" />
+                  <MinusIcon className="size-3.5" />
                 </button>
               </TooltipSlot>
               <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>
@@ -935,11 +990,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                   aria-label={foldLabel}
                   className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
                 >
-                  {foldDirectionIsHorizontal ? (
-                    <PanelFoldHorizontalIcon className="size-3.5" />
-                  ) : (
-                    <PanelFoldVerticalIcon className="size-3.5" />
-                  )}
+                  {renderFoldChevron(foldDirectionSide)}
                 </button>
               </TooltipSlot>
             )}
@@ -953,7 +1004,7 @@ export function WorkspaceLayoutNodeView<Id extends string>({
                 aria-label={`Minimize ${panel.title}`}
                 className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md text-[var(--rtw-text-subtle,#64748b)] transition-colors duration-150 hover:bg-[var(--rtw-surface-hover,#e5ebf3)] hover:text-[var(--rtw-text-strong,#0f172a)] focus-visible:outline-2 focus-visible:outline-[var(--rtw-accent,#6366f1)]"
               >
-                <DockIcon className="size-3.5" />
+                <MinusIcon className="size-3.5" />
               </button>
             </TooltipSlot>
             <TooltipSlot renderTooltip={renderTooltip} label={maximizeLabel} shortcut={["M"]}>

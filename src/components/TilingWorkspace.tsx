@@ -23,15 +23,18 @@ import type {
 } from "../types";
 import {
   computeKeyboardResizeStep,
+  computeReadingTargetPx,
   computeResizeStep,
   createHorizontalTree,
   equalizeSplitAtPath,
-  growSplitChildWeightsToMinimum,
+  findPanelPath,
+  growChildWeightsWithFallback,
   HORIZONTAL_FOLD_SNAP_PX,
   HORIZONTAL_MIN_OPEN_PX,
   getPanelIds,
   getSplitAtPath,
   instantiateLayoutTemplate,
+  isNodeFolded,
   layoutTreeSignature,
   MAX_WORKSPACE_SPLIT_DEPTH,
   movePanelInTree,
@@ -346,6 +349,18 @@ export function TilingWorkspace<Id extends string = string>({
     );
   }, []);
 
+  const getSplitChildElements = useCallback(
+    (splitPath: number[]): HTMLElement[] | null => {
+      const splitElement = findOwnedElement(`[data-layout-path="${splitPath.join(".")}"]`);
+      if (!splitElement) return null;
+      return Array.from(splitElement.children).filter(
+        (element): element is HTMLElement =>
+          element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
+      );
+    },
+    [findOwnedElement],
+  );
+
   const handleResizeStart = useCallback(
     (
       event: ReactPointerEvent,
@@ -355,13 +370,7 @@ export function TilingWorkspace<Id extends string = string>({
     ) => {
       event.preventDefault();
       const pathKey = path.join(".");
-      const splitElement = findOwnedElement(`[data-layout-path="${pathKey}"]`);
-      const childElements = splitElement
-        ? Array.from(splitElement.children).filter(
-            (element): element is HTMLElement =>
-              element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
-          )
-        : [];
+      const childElements = getSplitChildElements(path) ?? [];
       const first = childElements[index]?.getBoundingClientRect();
       const second = childElements[index + 1]?.getBoundingClientRect();
       if (!first || !second) return;
@@ -382,7 +391,7 @@ export function TilingWorkspace<Id extends string = string>({
       document.body.style.userSelect = "none";
       document.body.style.cursor = direction === "horizontal" ? "col-resize" : "row-resize";
     },
-    [findOwnedElement],
+    [getSplitChildElements],
   );
 
   const handleRestoreCompactPanel = useCallback(
@@ -391,69 +400,69 @@ export function TilingWorkspace<Id extends string = string>({
         direction === "horizontal" ? HORIZONTAL_MIN_OPEN_PX : VERTICAL_MIN_OPEN_PX;
       const snapFloorPx =
         (direction === "horizontal" ? HORIZONTAL_FOLD_SNAP_PX : VERTICAL_FOLD_SNAP_PX) + 4;
-      const restoreSizePx = minimumSizePx + 4;
       const axis = direction === "horizontal" ? "width" : "height";
       const panelElement = findOwnedElement(`[data-layout-path="${panelPath.join(".")}"]`);
       if (!panelElement || panelElement.dataset.panelId !== id) return;
 
       const currentPanelSize = panelElement.getBoundingClientRect()[axis];
-      if (currentPanelSize >= restoreSizePx) return;
+      if (currentPanelSize >= minimumSizePx + 4) return;
 
       updateLayout((previous) => {
         if (!previous.tree) return previous;
 
-        for (const donorFloorPx of [minimumSizePx, snapFloorPx]) {
-          for (let depth = panelPath.length - 1; depth >= 0; depth -= 1) {
-            const splitPath = panelPath.slice(0, depth);
-            const split = getSplitAtPath(previous.tree, splitPath);
-            if (!split || split.type !== "split" || split.direction !== direction) continue;
+        for (let depth = panelPath.length - 1; depth >= 0; depth -= 1) {
+          const splitPath = panelPath.slice(0, depth);
+          const split = getSplitAtPath(previous.tree, splitPath);
+          if (!split || split.type !== "split" || split.direction !== direction) continue;
 
-            const targetIndex = panelPath[depth];
-            const splitElement = findOwnedElement(`[data-layout-path="${splitPath.join(".")}"]`);
-            if (!splitElement || targetIndex === undefined) continue;
-
-            const childElements = Array.from(splitElement.children).filter(
-              (element): element is HTMLElement =>
-                element instanceof HTMLElement && element.hasAttribute("data-layout-child"),
-            );
-            if (childElements.length !== split.children.length) continue;
-
-            const childSizes = childElements.map(
-              (element) => element.getBoundingClientRect()[axis],
-            );
-            const foldedChildren = childElements.map(
-              (element) => element.dataset.folded === "true",
-            );
-            const weights = split.children.map((_, index) => split.sizes?.[index] ?? 1);
-            // Scale the target child's minimum when restoring through an ancestor split
-            // so the nested panel inside it also reaches restoreSizePx.
-            const targetChildPx = childSizes[targetIndex] ?? currentPanelSize;
-            const nestedRatio = Math.max(0.1, currentPanelSize / Math.max(1, targetChildPx));
-            const desiredTargetPx = Math.max(
-              restoreSizePx,
-              Math.ceil(restoreSizePx / nestedRatio),
-            );
-            const nextWeights = growSplitChildWeightsToMinimum(
-              weights,
-              childSizes,
-              foldedChildren,
-              targetIndex,
-              desiredTargetPx,
-              donorFloorPx,
-            );
-            if (!nextWeights) continue;
-
-            return {
-              ...previous,
-              tree: setSplitChildWeightsAtPath(previous.tree, splitPath, nextWeights),
-            };
+          const targetIndex = panelPath[depth];
+          const childElements = getSplitChildElements(splitPath);
+          if (!childElements || childElements.length !== split.children.length || targetIndex === undefined) {
+            continue;
           }
+
+          const childSizes = childElements.map(
+            (element) => element.getBoundingClientRect()[axis],
+          );
+          const foldedChildren = childElements.map(
+            (element) => element.dataset.folded === "true",
+          );
+          const openTotalPx = childSizes.reduce(
+            (sum, size, index) => sum + (foldedChildren[index] ? 0 : size),
+            0,
+          );
+          const openCount = foldedChildren.filter((isFolded) => !isFolded).length;
+          const readingTargetPx = computeReadingTargetPx(direction, openTotalPx, openCount);
+          const weights = split.children.map((_, index) => split.sizes?.[index] ?? 1);
+          // Scale the target child's desired reading width when restoring through an ancestor split
+          // so the nested panel inside it also reaches reading size.
+          const targetChildPx = childSizes[targetIndex] ?? currentPanelSize;
+          const nestedRatio = Math.max(0.1, currentPanelSize / Math.max(1, targetChildPx));
+          const desiredTargetPx = Math.max(
+            readingTargetPx,
+            Math.ceil(readingTargetPx / nestedRatio),
+          );
+          const nextWeights = growChildWeightsWithFallback(
+            weights,
+            childSizes,
+            foldedChildren,
+            targetIndex,
+            desiredTargetPx,
+            minimumSizePx,
+            snapFloorPx,
+          );
+          if (!nextWeights) continue;
+
+          return {
+            ...previous,
+            tree: setSplitChildWeightsAtPath(previous.tree, splitPath, nextWeights),
+          };
         }
 
         return previous;
       });
     },
-    [findOwnedElement, updateLayout],
+    [findOwnedElement, getSplitChildElements, updateLayout],
   );
 
   const handleEqualize = useCallback(
@@ -503,17 +512,119 @@ export function TilingWorkspace<Id extends string = string>({
       updateLayout((previous) => {
         // A lone root panel has no split sibling to yield space to.
         if (!previous.tree || previous.tree.type === "panel") return previous;
+        const wasFolded = (previous.folds[id] ?? "open") === "folded";
+        const nextFolds: Partial<Record<Id, "open" | "folded">> = {
+          ...previous.folds,
+          [id]: wasFolded ? "open" : "folded",
+        };
+        let nextTree: WorkspaceLayoutNode<Id> = previous.tree;
+
+        // If unfolding a panel whose weight was shrunk by snap-folding (either directly
+        // or on a parent column/row), grow it straight to reading size so it doesn't
+        // land in the intermediate compact state.
+        if (wasFolded) {
+          const panelPath = findPanelPath(previous.tree, id);
+          if (panelPath) {
+            const expectedSplitPx: { horizontal: number | null; vertical: number | null } = {
+              horizontal: null,
+              vertical: null,
+            };
+
+            for (let depth = 0; depth < panelPath.length; depth += 1) {
+              const splitPath = panelPath.slice(0, depth);
+              const split = getSplitAtPath(nextTree, splitPath);
+              const targetIndex = panelPath[depth];
+              if (!split || split.type !== "split" || targetIndex === undefined) continue;
+
+              const targetChild = split.children[targetIndex];
+              if (!targetChild) continue;
+              const childUnfoldedNow =
+                isNodeFolded(targetChild, previous.folds) &&
+                !isNodeFolded(targetChild, nextFolds);
+              const isLeafSplit = depth === panelPath.length - 1;
+              if (!childUnfoldedNow && !isLeafSplit) continue;
+
+              const axis = split.direction === "horizontal" ? "width" : "height";
+              const childElements = getSplitChildElements(splitPath);
+              if (!childElements || childElements.length !== split.children.length) continue;
+
+              const domSizes = childElements.map(
+                (element) => element.getBoundingClientRect()[axis],
+              );
+              const domTotal = domSizes.reduce((sum, s) => sum + s, 0);
+              const expectedTotal = expectedSplitPx[split.direction];
+              const scale =
+                expectedTotal && expectedTotal > domTotal && domTotal > 0
+                  ? expectedTotal / domTotal
+                  : 1;
+              const childSizes = domSizes.map((s) => s * scale);
+
+              const stillFolded = split.children.map(
+                (child, index) => index !== targetIndex && isNodeFolded(child, nextFolds),
+              );
+              const openAndTargetPx = childSizes.reduce(
+                (sum, size, index) => sum + (stillFolded[index] ? 0 : size),
+                0,
+              );
+              const weights = split.children.map((_, index) => split.sizes?.[index] ?? 1);
+              const openAndTargetWeight = weights.reduce(
+                (sum, weight, index) => sum + (stillFolded[index] ? 0 : weight),
+                0,
+              );
+              if (openAndTargetPx <= 0 || openAndTargetWeight <= 0) continue;
+
+              const projectedOpenPx =
+                openAndTargetPx * (weights[targetIndex] / openAndTargetWeight);
+              const minOpenPx =
+                split.direction === "horizontal" ? HORIZONTAL_MIN_OPEN_PX : VERTICAL_MIN_OPEN_PX;
+              const snapFloorPx =
+                (split.direction === "horizontal"
+                  ? HORIZONTAL_FOLD_SNAP_PX
+                  : VERTICAL_FOLD_SNAP_PX) + 4;
+
+              if (projectedOpenPx < minOpenPx + 24) {
+                const openCount = stillFolded.filter((isFolded) => !isFolded).length;
+                const readingTargetPx = computeReadingTargetPx(
+                  split.direction,
+                  openAndTargetPx,
+                  openCount,
+                );
+                const nextWeights = growChildWeightsWithFallback(
+                  weights,
+                  childSizes,
+                  stillFolded,
+                  targetIndex,
+                  readingTargetPx,
+                  minOpenPx,
+                  snapFloorPx,
+                );
+
+                if (nextWeights) {
+                  nextTree = setSplitChildWeightsAtPath(nextTree, splitPath, nextWeights);
+                  const nextOpenWeight = nextWeights.reduce(
+                    (sum, weight, index) => sum + (stillFolded[index] ? 0 : weight),
+                    0,
+                  );
+                  expectedSplitPx[split.direction] =
+                    openAndTargetPx * (nextWeights[targetIndex] / Math.max(0.0001, nextOpenWeight));
+                  continue;
+                }
+              }
+
+              expectedSplitPx[split.direction] = projectedOpenPx;
+            }
+          }
+        }
+
         return {
           ...previous,
+          tree: nextTree,
           maximizedId: previous.maximizedId === id ? null : previous.maximizedId,
-          folds: {
-            ...previous.folds,
-            [id]: (previous.folds[id] ?? "open") === "open" ? "folded" : "open",
-          },
+          folds: nextFolds,
         };
       });
     },
-    [updateLayout],
+    [getSplitChildElements, updateLayout],
   );
 
   const toggleMaximize = useCallback(
@@ -801,13 +912,18 @@ export function TilingWorkspace<Id extends string = string>({
           mobileActivePanel={currentMobilePanel}
           layoutSignature={layoutSignature}
           isDropActive={dragOverTarget === "topbar"}
-          isDraggingPanel={Boolean(draggedId)}
+          isDraggingPanel={Boolean(draggedId && openIds.includes(draggedId))}
           presets={presets}
           renderTooltip={renderTooltip}
           renderTopBarActions={renderTopBarActions}
           renderLayoutFooterExtra={renderLayoutFooterExtra}
+          onPanelDragStart={setDraggedId}
+          onPanelDragEnd={() => {
+            setDraggedId(null);
+            setDragOverTarget(null);
+          }}
           onDragOver={(event) => {
-            if (!draggedId) return;
+            if (!draggedId || !openIds.includes(draggedId)) return;
             event.preventDefault();
             setDragOverTarget("topbar");
           }}
@@ -817,7 +933,7 @@ export function TilingWorkspace<Id extends string = string>({
           }}
           onDrop={(event) => {
             event.preventDefault();
-            if (draggedId) minimizePanel(draggedId);
+            if (draggedId && openIds.includes(draggedId)) minimizePanel(draggedId);
             setDraggedId(null);
             setDragOverTarget(null);
           }}

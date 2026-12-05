@@ -29,6 +29,8 @@ export type WorkspaceTopBarProps<Id extends string = string> = {
   onDragOver: (e: DragEvent) => void;
   onDragLeave: (e: DragEvent) => void;
   onDrop: (e: DragEvent) => void;
+  onPanelDragStart?: (id: Id) => void;
+  onPanelDragEnd?: () => void;
   onRestore: (id: Id) => void;
   onCloseMobilePanel: (id: Id) => void;
   onApplyLayout: (layout: WorkspaceLayoutTemplate) => void;
@@ -53,6 +55,8 @@ export function WorkspaceTopBar<Id extends string = string>({
   onDragOver,
   onDragLeave,
   onDrop,
+  onPanelDragStart,
+  onPanelDragEnd,
   onRestore,
   onCloseMobilePanel,
   onApplyLayout,
@@ -105,9 +109,20 @@ export function WorkspaceTopBar<Id extends string = string>({
                 >
                   <button
                     type="button"
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      try {
+                        event.dataTransfer.setData("text/plain", panel.id);
+                      } catch {
+                        // Ignore restricted drag dataTransfer contexts.
+                      }
+                      onPanelDragStart?.(panel.id);
+                    }}
+                    onDragEnd={onPanelDragEnd}
                     onClick={() => onRestore(panel.id)}
                     title={renderTooltip ? undefined : `Restore ${panel.title}`}
-                    className="group/dock inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 text-xs font-medium text-[var(--rtw-text,#1e293b)] transition-all duration-150 hover:border-[var(--rtw-accent,#6366f1)]/55 hover:bg-[var(--rtw-accent-tint)] hover:text-[var(--rtw-accent,#6366f1)]"
+                    className="group/dock inline-flex h-8 cursor-grab items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--rtw-border,#dfe5ef)] bg-[var(--rtw-surface-header,#f8fafc)] px-2.5 text-xs font-medium text-[var(--rtw-text,#1e293b)] transition-all duration-150 hover:border-[var(--rtw-accent,#6366f1)]/55 hover:bg-[var(--rtw-accent-tint)] hover:text-[var(--rtw-accent,#6366f1)] active:cursor-grabbing"
                   >
                     <span
                       aria-hidden="true"

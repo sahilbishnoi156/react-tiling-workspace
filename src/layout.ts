@@ -14,7 +14,34 @@ export const HORIZONTAL_UNFOLD_THRESHOLD_PX = 128;
 export const VERTICAL_UNFOLD_THRESHOLD_PX = 104;
 export const HORIZONTAL_MIN_OPEN_PX = 120;
 export const VERTICAL_MIN_OPEN_PX = 92;
+export const HORIZONTAL_READING_OPEN_PX = 320;
+export const VERTICAL_READING_OPEN_PX = 220;
 export const FOLD_APPROACH_MARGIN_PX = 38;
+
+export function computeReadingTargetPx(
+  direction: "horizontal" | "vertical",
+  openTotalPx: number,
+  openCount: number,
+): number {
+  const minOpenPx = direction === "horizontal" ? HORIZONTAL_MIN_OPEN_PX : VERTICAL_MIN_OPEN_PX;
+  const preferredReadingPx =
+    direction === "horizontal" ? HORIZONTAL_READING_OPEN_PX : VERTICAL_READING_OPEN_PX;
+  const equalSharePx = Math.floor(openTotalPx / Math.max(1, openCount));
+  return Math.max(minOpenPx + 24, Math.min(preferredReadingPx, equalSharePx));
+}
+
+export function findPanelPath<Id extends string>(
+  node: WorkspaceLayoutNode<Id> | null | undefined,
+  id: Id,
+): number[] | null {
+  if (!node) return null;
+  if (node.type === "panel") return node.id === id ? [] : null;
+  for (let i = 0; i < node.children.length; i += 1) {
+    const subPath = findPanelPath(node.children[i], id);
+    if (subPath !== null) return [i, ...subPath];
+  }
+  return null;
+}
 
 export function getResponsiveCompactAxis(
   widthPx: number,
@@ -383,6 +410,35 @@ export function growSplitChildWeightsToMinimum(
   const weightPerPixel = openWeightTotal / openSizeTotal;
   return weights.map((weight, index) =>
     foldedChildren[index] ? weight : desiredSizes[index] * weightPerPixel,
+  );
+}
+
+export function growChildWeightsWithFallback(
+  weights: readonly number[],
+  sizesPx: readonly number[],
+  foldedChildren: readonly boolean[],
+  targetIndex: number,
+  desiredTargetPx: number,
+  preferredDonorFloorPx: number,
+  fallbackDonorFloorPx: number,
+): number[] | null {
+  return (
+    growSplitChildWeightsToMinimum(
+      weights,
+      sizesPx,
+      foldedChildren,
+      targetIndex,
+      desiredTargetPx,
+      preferredDonorFloorPx,
+    ) ??
+    growSplitChildWeightsToMinimum(
+      weights,
+      sizesPx,
+      foldedChildren,
+      targetIndex,
+      desiredTargetPx,
+      fallbackDonorFloorPx,
+    )
   );
 }
 

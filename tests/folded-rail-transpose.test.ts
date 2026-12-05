@@ -170,3 +170,97 @@ test("keeps non-maximized panel content mounted and hides fold button for lone r
 
   assert.doesNotMatch(loneRootHtml, /aria-label="Fold a"/);
 });
+
+test("renders direction-aware fold/unfold chevrons and MinusIcon for minimize", () => {
+  const horizontalTree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    children: [
+      { type: "panel", id: "left" },
+      { type: "panel", id: "right" },
+    ],
+  };
+
+  const openHorizontalHtml = renderToStaticMarkup(
+    createElement(WorkspaceColumn, {
+      ...baseHandlers,
+      node: horizontalTree,
+      path: [],
+      parentDirection: null,
+      panels: makePanels(["left", "right"]),
+      folds: {},
+      maximizedId: null,
+      focusedPanelId: "left",
+      draggedId: null,
+      dragOverTarget: null,
+    }),
+  );
+
+  // Left panel folds left; right panel folds right; minimize uses MinusIcon
+  assert.match(openHorizontalHtml, /aria-label="Fold left"[\s\S]*?m15 18-6-6 6-6/);
+  assert.match(openHorizontalHtml, /aria-label="Fold right"[\s\S]*?m9 18 6-6-6-6/);
+  assert.match(openHorizontalHtml, /aria-label="Minimize left"[\s\S]*?M5 12h14/);
+  assert.doesNotMatch(openHorizontalHtml, /M3 8h18/);
+
+  const foldedLeftHtml = renderToStaticMarkup(
+    createElement(WorkspaceColumn, {
+      ...baseHandlers,
+      node: horizontalTree,
+      path: [],
+      parentDirection: null,
+      panels: makePanels(["left", "right"]),
+      folds: { left: "folded" },
+      maximizedId: null,
+      focusedPanelId: "right",
+      draggedId: null,
+      dragOverTarget: null,
+    }),
+  );
+
+  // Folded left rail unfolds right
+  assert.match(foldedLeftHtml, /aria-label="Unfold left rail"[\s\S]*?m9 18 6-6-6-6/);
+
+  const verticalTree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "vertical",
+    children: [
+      { type: "panel", id: "top" },
+      { type: "panel", id: "bottom" },
+    ],
+  };
+
+  const openVerticalHtml = renderToStaticMarkup(
+    createElement(WorkspaceColumn, {
+      ...baseHandlers,
+      node: verticalTree,
+      path: [],
+      parentDirection: null,
+      panels: makePanels(["top", "bottom"]),
+      folds: {},
+      maximizedId: null,
+      focusedPanelId: "top",
+      draggedId: null,
+      dragOverTarget: null,
+    }),
+  );
+
+  assert.match(openVerticalHtml, /aria-label="Fold top"[\s\S]*?m18 15-6-6-6 6/);
+  assert.match(openVerticalHtml, /aria-label="Fold bottom"[\s\S]*?m6 9 6 6 6-6/);
+
+  const foldedBottomHtml = renderToStaticMarkup(
+    createElement(WorkspaceColumn, {
+      ...baseHandlers,
+      node: verticalTree,
+      path: [],
+      parentDirection: null,
+      panels: makePanels(["top", "bottom"]),
+      folds: { bottom: "folded" },
+      maximizedId: null,
+      focusedPanelId: "top",
+      draggedId: null,
+      dragOverTarget: null,
+    }),
+  );
+
+  assert.match(foldedBottomHtml, /aria-label="Unfold bottom"[\s\S]*?m18 15-6-6-6 6/);
+});

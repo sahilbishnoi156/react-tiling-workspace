@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   computeKeyboardResizeStep,
+  computeReadingTargetPx,
   computeResizeStep,
   equalizeSplitAtPath,
+  findPanelPath,
   getResponsiveCompactAxis,
+  growChildWeightsWithFallback,
   growSplitChildWeightsToMinimum,
   HORIZONTAL_FOLD_SNAP_PX,
   HORIZONTAL_MIN_OPEN_PX,
+  HORIZONTAL_READING_OPEN_PX,
   HORIZONTAL_UNFOLD_THRESHOLD_PX,
   insertBesidePanel,
   isNodeFolded,
@@ -580,4 +584,45 @@ test("growSplitChildWeightsToMinimum scales ancestor weights when nested panel i
   assert.ok(next);
   assert.ok(next[1] > 1);
   assert.ok(next[0] < 4);
+});
+
+test("computeReadingTargetPx and growChildWeightsWithFallback restore snap-folded panels to reading size", () => {
+  // Simulate a 2-column 800px split where the first column was snap-folded to [0.215, 1.885]
+  const tree: WorkspaceLayoutNode<string> = {
+    type: "split",
+    direction: "horizontal",
+    sizes: [0.215, 1.885],
+    children: [
+      { type: "panel", id: "tasks" },
+      {
+        type: "split",
+        direction: "vertical",
+        children: [
+          { type: "panel", id: "notes" },
+          { type: "panel", id: "metrics" },
+        ],
+      },
+    ],
+  };
+
+  assert.deepEqual(findPanelPath(tree, "metrics"), [1, 1]);
+  assert.deepEqual(findPanelPath(tree, "tasks"), [0]);
+
+  const readingTarget = computeReadingTargetPx("horizontal", 800, 2);
+  assert.equal(readingTarget, HORIZONTAL_READING_OPEN_PX);
+
+  const restoredWeights = growChildWeightsWithFallback(
+    [0.215, 1.885],
+    [46, 754],
+    [false, false],
+    0,
+    readingTarget,
+    HORIZONTAL_MIN_OPEN_PX,
+    HORIZONTAL_FOLD_SNAP_PX + 4,
+  );
+  assert.ok(restoredWeights);
+  const totalWeight = restoredWeights[0] + restoredWeights[1];
+  const reopenedWidth = 800 * (restoredWeights[0] / totalWeight);
+  assert.ok(Math.abs(reopenedWidth - HORIZONTAL_READING_OPEN_PX) < 1);
+  assert.equal(getResponsiveCompactAxis(reopenedWidth, 600), null);
 });
