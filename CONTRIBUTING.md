@@ -37,6 +37,4 @@ For behavior changes, add focused tests under `tests/`. For UI changes, check de
 
 ## Releases
 
-Releases are maintainer-managed. The publish workflow runs when a stable `vX.Y.Z` tag is pushed and requires the tag to match the version in `package.json`. It type-checks, tests, builds the demo, and publishes to npm. Configure npm Trusted Publishing before creating a release tag.
-
-To notify a separate product-site repository after publishing, configure the `PRODUCTS_REPOSITORY` Actions variable and `PRODUCTS_REPOSITORY_DISPATCH_TOKEN` secret in this repository. The receiving repository must handle the `npm-package-published` event and create its own dependency-update pull request.
+Releases are maintainer-managed. See [RELEASING.md](./RELEASING.md) for versioning, npm publishing, GitHub Releases, and optional product-site notifications.
